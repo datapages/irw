@@ -2,9 +2,9 @@
 title: "The Rankings Data Standard"
 ---
 
-In a ranking, each respondent puts a fixed set of named options in order: a voter marks first, second and third choices on a ranked-choice ballot, a Eurovision juror ranks every song in a show, a survey asks which of five policies matters most and which least. The options are the same things for every respondent, each appears once per ranking, and the response is a **position**, not a score. These tables form the rankings [data family](overview.qmd#families) in the IRW (`source = "rank"`).
+In a ranking, each respondent puts a fixed set of named options in order: a voter marks first, second and third choices on a ranked-choice ballot, a Eurovision juror ranks every song in a show, a survey asks which of five policies matters most and which least. In most tables the options are the same things for every respondent; each appears once per ranking, and the response is a **position**, not a score. These tables form the rankings [data family](overview.qmd#families) in the IRW (`source = "rank"`).
 
-A table belongs here when each respondent orders a fixed set of options: ranked-choice ballots (instant-runoff, single transferable vote, sequential elections), jury rankings, rank-order lists such as school or job choices, and survey questions that ask for a ranking. Not here: a comparison between two fixed things ([competitions](comps_standard.qmd)), profiles assembled at random from attributes ([conjoint](conjoint_standard.qmd)), a single pick from a list (core or [nominal](nominal_standard.qmd)), and best-worst scaling, which follows the conjoint discrete-choice rules. A Q-sort, where positions are forced into a fixed shape with ties, is a cousin and is not in scope.
+A table belongs here when each respondent orders a fixed set of options: ranked-choice ballots (instant-runoff, single transferable vote, sequential elections), jury rankings, rank-order lists such as school or job choices, and survey questions that ask for a ranking. Objectively observed finishing orders also belong here: in a horse race, the race is the ranking and the horses are the options, though no person did the ordering. Not here: a comparison between two fixed things ([competitions](comps_standard.qmd)), profiles assembled at random from attributes ([conjoint](conjoint_standard.qmd)), a single pick from a list (core or [nominal](nominal_standard.qmd)), and best-worst scaling, which follows the conjoint discrete-choice rules. A Q-sort, where positions are forced into a fixed shape with ties, is a cousin and is not in scope.
 
 ## The data standard
 
@@ -18,6 +18,7 @@ One row per respondent × task × marked position. The core column names are kep
 | `resp` | required | The position marked, `1` = first choice, **as recorded**. |
 | `cov_<name>` | optional | Ballot- or respondent-level columns from the source, as text, repeated on every row of the ballot: `cov_precinct`, `cov_ballot_style`, `cov_jury_country`. |
 | `trial_<name>` | optional | Task-level details, if any (question order, survey arm). |
+| `entry_<name>` | optional | An attribute of one option **in one ranking**, which can differ from ranking to ranking: the jockey who rode a horse in that race, the weight it carried, its starting gate. Unlike `cov_`, it varies within a ranking; unlike the core family's `itemcov_`, it is not fixed for an item across the table. |
 
 Three rules decide what a user sees when pivoting a rankings table, and all three are departures from what a person × item pivot assumes:
 
@@ -38,6 +39,7 @@ Candidate names are personal names in public records and are not stored anywhere
 ### Further rules
 
 - **One contest per table:** one option set, one electorate, one date. A survey with several ranking questions is one table, with `task` telling them apart.
+- **Races pool contests.** One race is far too few rankings for a table, so an observed-outcome table holds many contests run by one organiser under one regime, such as a track over several years. `id` is the race, `item` the entrant, and the field changes from race to race, so a model has to allow for options that appear in only some rankings (Plackett–Luce does). An entrant that started but has no finishing position (disqualified, did not finish) has no row, just as a skipped position has none; the design record counts them. The first such tables are `kra_busan_2019_2023` and `kra_jeju_2019_2023`, Korea Racing Authority races.
 - **At least 50 rankers** per table, rather than the core family's 100 respondents, because a ranker over three or more options contributes several positions ([ben-domingue/irw#3031](https://github.com/ben-domingue/irw/pull/3031)).
 - **Licence** as elsewhere in the IRW: CC0, CC BY, CC BY-SA or CC BY-NC. Public election records are public records in their own right; the deposit's licence is what the table carries.
 - **Table names:** election tables are `rcv_<jurisdiction>_<yyyymmdd>_<office>` (`rcv_burlington_20060307_mayor`); other rankings use the usual `author_year_topic` (`eurovision_2016_final`).
@@ -51,7 +53,7 @@ The tables share one layout but not one meaning: how many positions a ballot off
 | field | |
 |---|---|
 | `n_respondents`, `n_rows`, `n_tasks`, `n_items`, `max_resp`, `n_duplicate_marks` | computed from the table: rankers, marked positions, rankings per respondent, distinct options (reserved values included), the highest position marked, and rows beyond the first per `id × task × item` |
-| `method` | `irv` (single winner), `stv` (proportional, multi-winner), `sequential` (multi-winner by repeated IRV), `jury`, `survey`, `rank_order_list`, or `unknown` |
+| `method` | `irv` (single winner), `stv` (proportional, multi-winner), `sequential` (multi-winner by repeated IRV), `jury`, `survey`, `rank_order_list`, `race` (an observed finishing order), or `unknown` |
 | `seats` | winners to be chosen; `na` for a ranking that is not an election |
 | `n_positions`, `n_candidates` | positions offered on the ballot and distinct candidate codes |
 | `n_ballots_cast`, `n_ballots_with_marks` | rows in the source file, and ballots with at least one row (the table's number of ids) |
