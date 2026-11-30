@@ -14,6 +14,99 @@ This log begins in September 2026, when the page was created. The IRW is older
 than the log, and changes before then are recorded only in the repositories'
 commit history and in the versioned data itself.
 
+## 2026-11-29 — A rankings table can hold many races, and `entry_` describes one entrant
+
+Two rulings open the rankings family wider to finishing orders that nobody
+voted on. The rule that a table holds one contest — one option set, one
+electorate, one date — still governs ballots, juries and surveys, but an
+observed-outcome ranking is a different animal: one race is far too few
+rankings to model, so a race table now pools many contests run by one organiser
+under one regime, such as a track over several years. `id` is the race, `item`
+the entrant, and the field changes from race to race, so a model fitted to such
+a table has to allow for options that appear in only some of its rankings. An
+entrant that started but has no finishing position — disqualified, did not
+finish — has no row, exactly as a skipped position has none, and the design
+record counts them instead.
+
+The second ruling adds a column prefix. `entry_<name>` is an attribute of one
+option in one ranking — the jockey who rode a horse in that race, the weight it
+carried, its starting gate — and it is the first rankings prefix that varies
+within a single ranking, where `cov_` is constant across a ballot and core's
+`itemcov_` is fixed for an item across the whole table. `irw-validate` accepts
+it. Both rulings, and `method` = `race`, are on [the rankings
+standard](rankings_standard.qmd); the first tables written under them are the
+Korea Racing Authority's Busan and Jeju races. Refs #3804.
+
+## 2026-11-27 — Lexical decision and word recognition get a 50-person floor
+
+A third kind of design now bends the intake floor of 100 unique `id` values.
+Visual and auditory lexical decision, word naming, and primed or semantic
+decision tasks — anything in which each trial puts one word or nonword in front
+of the respondent — are accepted at 50 people, on the same reasoning as the
+psychophysics exception noted here on 2026-11-23: the people are few by design
+and each of them answers thousands of strings. The British Lexicon Project is 78
+people at about 28,700 trials apiece. These tables are person-first, `id` the
+participant and `item` the string shown; taking the word as `id` belongs to
+stimulus-norming studies, where the raters are the instrument, and never to
+these tasks. The three-item floor still applies, and `irw-validate` still warns
+below 100 because it cannot tell one design from another, so the warning is
+expected on them. The [intake policy on this site](standard.qmd#intake) still
+lists the 100 floor alone; the data standard in the processing repository is
+authoritative for intake and carries all three exceptions.
+
+Two new curated collections gather the work the floor was written for.
+`lexical_decision` holds the trial-level lexical decision and naming
+megastudies, which between them cover a good many languages, and `word_norms`
+holds the rater-level norming studies that score the same vocabularies for
+concreteness, valence, age of acquisition and sensorimotor strength. Curated
+collections are listed on [Collections](collections.qmd). Refs #1428, #2983.
+
+## 2026-11-27 — Reverse-keyed items are kept, not dropped, when their direction is unconfirmed
+
+A number of processing scripts had been dropping a scale's reverse-keyed items,
+or a whole reverse-keyed block, on the grounds that there was no way to
+establish whether the depositor had already flipped them. That is now settled
+the other way: the items ship as deposited, and the script header records that
+their direction is unverified. The standard has always let direction vary across
+items, and asks that reverse-scored items not be recoded without a specific
+reason, so dropping them was the one response it did not call for — and it
+quietly shortened scales that a reader would otherwise fit whole. Eleven merged
+scripts were re-run under the ruling: fifteen dropped blocks are back as tables
+of their own, and `may_2020_hsps` goes from 27 items to 30. The rebuilt tables
+were uploaded on 2026-11-27 and the warehouse catalogue now lists them. None of
+this confirms the direction of anything — a reverse-keyed item in these tables
+is stored exactly as its deposit stored it, and whether the deposit had already
+reversed it remains unknown. Refs #3787, #3768.
+
+## 2026-11-25 — The covariance family can be filtered by subject, in both clients
+
+`irw_filter(source = "cov")` in R and `filter(source="cov")` in Python now take
+the covariance family's subject tags: `construct_type` and `sample`, which carry
+core's own values so that one value finds core and covariance tables alike, and
+a covariance-only `framework`, the theory a matrix was assembled to test. A
+table matches when it carries any value named, and a value no table carries is
+an error naming the ones in use rather than an empty result. Matrices tagged
+since the last tagging pass have no tags at all and so never match, which is
+worth knowing before reading a thin result as an absence. The R client also
+repairs `irw_cov_compute(method = "polychoric")`: psych counts categories from
+the range of the values, so an item scored 0/5/10/15, or on 0–100 with few
+distinct values, broke its eight-category limit; each item is now recoded to
+1..k, its distinct observed values in order, before psych sees it, and matrices
+for items already coded 1..k are unchanged. This is merged in both clients and
+in neither release; it arrives with the next CRAN and PyPI cuts. Refs #3645.
+
+## 2026-11-25 — National and regional examination programmes
+
+The core warehouses now hold item-level results from government examination and
+assessment programmes, released by the bodies that run them: Ontario's EQAO
+primary, junior, grade 9 and literacy tests, Uruguay's Aristas, Chile's Inicia
+and Lecdis, Lithuania's NSSA, Italy's Bebras computational-thinking challenge,
+Haryana's CCE and Nepal's SSDP. Tables are cut one per subject, grade or age
+category, as each source reports them, and the multiple-choice papers also have
+companions in `irw_nominal` that keep the option a candidate chose rather than
+whether it was the right one — see [the nominal
+standard](nominal_standard.qmd). Refs #3498.
+
 ## 2026-11-23 — Two designs get a lower intake floor than 100 respondents
 
 The intake floor of 100 unique `id` values now bends for two kinds of study
