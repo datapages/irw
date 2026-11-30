@@ -200,6 +200,14 @@ process_one <- function(tab) {
   N       <- nrow(resp_mat)
   n_cats  <- apply(resp_mat, 2, function(x) length(unique(na.omit(x))))
   is_poly <- any(n_cats > 2)
+  # difMH counts responses equal to 0 and 1 and silently ignores anything
+  # else, so a 1/2-coded item gives MH = Inf and p = 0 (#430); difLogistic
+  # errors on it. Recode two-category items to 0/1 (higher category = 1) and
+  # refuse anything else.
+  if (!is_poly) {
+    resp_mat <- apply(resp_mat, 2, function(x) as.numeric(x == max(x, na.rm = TRUE)))
+    stopifnot(all(resp_mat %in% c(0, 1, NA)))
+  }
   message("  N=", N, "  items=", ni, "  poly=", is_poly,
           "  groups=", paste(as.integer(gsizes), collapse = "/"))
 
