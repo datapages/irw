@@ -90,15 +90,30 @@ tags <- tryCatch(irw_tags(), error = function(e) NULL)
 cand <- meta %>%
   filter(n_items >= 3, n_items <= 300, n_responses <= 2e6, n_participants >= 100,
          density >= 0.5, is.na(longitudinal) | !longitudinal)
-set.seed(20261121)
-core_tables <- sort(sample(cand$table, min(n_core, nrow(cand))))
-message("core: ", length(core_tables), " of ", nrow(cand), " eligible tables")
+# Tables excluded only because they are too large to fetch whole (> 2M responses).
+too_big <- meta %>%
+  filter(n_items >= 3, n_items <= 300, n_participants >= 100, density >= 0.5,
+         is.na(longitudinal) | !longitudinal, n_responses > 2e6) %>%
+  select(table, n_responses, n_participants, n_items)
+# FULL RUN: with TYPCOR_CORE_DIR set (the per-table results written by
+# typical_correlation_timed.R / typical_correlation_fullrun.sh), use every table
+# computed there instead of drawing a sample. Without it: the seeded pilot sample.
+core_dir_full <- Sys.getenv("TYPCOR_CORE_DIR")
+if (nzchar(core_dir_full)) {
+  core_tables <- sort(sub("\\.rds$", "", list.files(core_dir_full, pattern = "\\.rds$")))
+  core_tables <- core_tables[core_tables %in% cand$table]
+  message("core (full run): ", length(core_tables), " of ", nrow(cand), " eligible tables")
+} else {
+  set.seed(20261121)
+  core_tables <- sort(sample(cand$table, min(n_core, nrow(cand))))
+  message("core: ", length(core_tables), " of ", nrow(cand), " eligible tables")
+}
 
 MAX_PEOPLE <- 3000
 MAX_ITEMS  <- 60
 
 core_one <- function(tb) {
-  f <- file.path(out_dir, "core", paste0(tb, ".rds"))
+  f <- file.path(if (nzchar(core_dir_full)) core_dir_full else file.path(out_dir, "core"), paste0(tb, ".rds"))
   if (file.exists(f)) return(readRDS(f))
   res <- tryCatch({
     d <- suppressMessages(irw_fetch(tb))
@@ -150,7 +165,7 @@ core_one <- function(tb) {
 
 core_res <- lapply(seq_along(core_tables), function(i) {
   tb <- core_tables[i]
-  message(sprintf("  [%d/%d] %s", i, length(core_tables), tb))
+  if (!nzchar(core_dir_full)) message(sprintf("  [%d/%d] %s", i, length(core_tables), tb))
   core_one(tb)
 })
 core_fail  <- bind_rows(lapply(core_res, function(x) if (!is.null(x$error)) data.frame(table = x$table, error = x$error)))
@@ -158,11 +173,29 @@ core_ok    <- Filter(function(x) is.null(x$error), core_res)
 core_info  <- bind_rows(lapply(core_ok, function(x) data.frame(table = x$table, method = x$method,
                                                                n_items_used = x$n_items, n_people_used = x$n_people)))
 core_cells <- bind_rows(lapply(core_ok, `[[`, "cells"))
+# The page uses only table, r and r_pearson for core cells; dropping item names
+# and n, and rounding to 4 decimals, keeps the committed cache small at full scale.
+core_cells <- data.frame(table = core_cells$table, r = round(core_cells$r, 4),
+                         r_pearson = round(core_cells$r_pearson, 4))
+
+# Source clusters (paper DOI, else data DOI, else BibTeX entry) for the
+# source-weighted sensitivity check. biblio stores missing values as "NA".
+bib <- tryCatch(as.data.frame(irw:::.fetch_biblio_table()), error = function(e) NULL)
+core_source <- if (is.null(bib)) NULL else {
+  bib <- bib[bib$table %in% core_info$table, ]
+  nz <- function(x) !is.na(x) & trimws(x) != "" & !tolower(trimws(x)) %in% c("na", "none", "n/a", "-")
+  bt <- sub("^@\\w+\\{[^,]*,", "", gsub("\\s+", " ", tolower(bib$BibTex)))
+  data.frame(table = bib$table,
+             source = ifelse(nz(bib$DOI__for_paper_), tolower(trimws(bib$DOI__for_paper_)),
+                      ifelse(nz(bib$DOI__for_data_), tolower(trimws(bib$DOI__for_data_)),
+                      ifelse(nz(bib$BibTex), bt, bib$table))))
+}
 
 saveRDS(list(
   pub_cells = pub_cells, cov_meta = cov_meta, keep_pub = keep_pub,
   core_cells = core_cells, core_info = core_info, core_fail = core_fail,
   core_meta = meta[meta$table %in% core_tables, ], core_tags = tags,
+  core_source = core_source, too_big = too_big, full_run = nzchar(core_dir_full),
   n_eligible = nrow(cand), n_core_sampled = length(core_tables),
   max_people = MAX_PEOPLE, max_items = MAX_ITEMS,
   irw_version = tryCatch(irw_version(), error = function(e) NA),
