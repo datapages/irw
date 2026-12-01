@@ -198,66 +198,6 @@ ds_summary |>
 
 </details>
 
-### Proportion of items flagged per dataset
-
-```{r}
-#| label: fig-dif-prop
-#| fig-cap: "Proportion of items with significant DIF (α = 0.05) by dataset and method. Datasets ordered by MH DIF rate."
-#| fig-height: 5
-
-level_order <- ds_summary |> arrange(prop_mh) |> pull(short_name)
-
-plot_df <- ds_summary |>
-  pivot_longer(
-    cols      = c(prop_mh, prop_unif, prop_nonunif),
-    names_to  = "method",
-    values_to = "prop_dif"
-  ) |>
-  mutate(
-    method = recode(method,
-      prop_mh      = "MH",
-      prop_unif    = "Logistic (uniform)",
-      prop_nonunif = "Logistic (non-uniform)"
-    ),
-    method     = factor(method, levels = names(pal)),
-    short_name = factor(short_name, levels = level_order),
-    n_sig = case_when(
-      method == "MH"                    ~ n_mh_sig,
-      method == "Logistic (uniform)"    ~ n_unif_sig,
-      method == "Logistic (non-uniform)"~ n_nonunif_sig
-    ),
-    tooltip = paste0(
-      "Dataset: ", dataset, "<br>",
-      "Method: ", method, "<br>",
-      "DIF items: ", n_sig, " / ", n_items, "<br>",
-      "N: ", scales::comma(n_persons)
-    )
-  )
-
-p <- ggplot(plot_df, aes(
-    x = prop_dif, y = short_name, colour = method, text = tooltip
-  )) +
-  geom_point(size = 2.5, alpha = 0.85, position = position_dodge(width = 0.5)) +
-  scale_x_continuous(labels = scales::percent_format(), limits = c(0, 1.05)) +
-  scale_colour_manual(values = pal, name = "Method") +
-  labs(x = "Proportion of items with DIF", y = NULL) +
-  theme(
-    panel.grid.major.y = element_line(colour = "grey92"),
-    axis.text.y        = element_blank()
-  )
-
-ggplotly(p, tooltip = "text") |>
-  layout(
-    yaxis = list(showticklabels = FALSE),
-    annotations = list(list(
-      text      = "α = 0.05 (uncorrected). Hover for item counts and sample size.",
-      showarrow = FALSE, xref = "paper", yref = "paper",
-      x = 0, y = -0.1, xanchor = "left", yanchor = "top",
-      font = list(size = 11, color = "grey50")
-    ))
-  )
-```
-
 ### Overall DIF prevalence
 
 ```{r}
@@ -280,6 +220,28 @@ bind_rows(
 ) |> rename(Method = method)
 ```
 
+```{r}
+#| label: fig-prevalence-hist
+#| fig-cap: "Distribution across datasets of the proportion of items flagged for DIF (α = 0.05, uncorrected), by method. Logistic panels exclude the 41 polytomous datasets with more than 20 items, which have no logistic results."
+#| fig-height: 3.5
+
+ds_summary |>
+  pivot_longer(cols = c(prop_mh, prop_unif, prop_nonunif),
+               names_to = "method", values_to = "prop_dif") |>
+  filter(!is.na(prop_dif)) |>
+  mutate(method = factor(recode(method,
+                                prop_mh      = "MH",
+                                prop_unif    = "Logistic (uniform)",
+                                prop_nonunif = "Logistic (non-uniform)"),
+                         levels = names(pal))) |>
+  ggplot(aes(x = prop_dif, fill = method)) +
+  geom_histogram(binwidth = 0.05, boundary = 0, colour = "white", alpha = 0.85) +
+  facet_wrap(~method) +
+  scale_x_continuous(labels = scales::percent_format(), limits = c(0, 1)) +
+  scale_fill_manual(values = pal, guide = "none") +
+  labs(x = "Proportion of the dataset's items flagged", y = "Datasets")
+```
+
 Statistically detectable gender DIF is common: roughly a third of items are flagged by
 either uniform method, across a fairly wide range of instruments. The two uniform
 methods land in quite similar places (31% for MH, 28% for logistic), and the
@@ -300,6 +262,50 @@ still has p < 0.20. The rest are real disagreements; in a quarter of cases the
 non-flagging method has p > 0.5. Some of that reflects how each method matches
 (rounded total score for MH, a continuous score in the regression), and for the largest
 polytomous tables the two families were run on different random samples of 5,000.
+
+The same picture holds at the dataset level (@fig-dif-prop). For uniform DIF, the two
+flagging rates correlate at 0.83 across datasets, and 82% of datasets are within 15
+percentage points of the line of equal rates. For non-uniform DIF, about two-thirds of
+datasets sit below the line, since the interaction term flags fewer items than either
+uniform test.
+
+```{r}
+#| label: fig-dif-prop
+#| fig-cap: "Proportion of each dataset's items flagged for DIF (α = 0.05, uncorrected): MH (x-axis) against logistic regression (y-axis), for uniform DIF (left) and non-uniform DIF (right). Each point is one dataset; the dashed line marks equal rates. The 41 polytomous datasets with more than 20 items have no logistic results and are not shown."
+#| fig-height: 4.5
+
+sc_df <- ds_summary |>
+  filter(!is.na(prop_unif)) |>
+  pivot_longer(cols = c(prop_unif, prop_nonunif),
+               names_to = "component", values_to = "prop_log") |>
+  mutate(
+    component = factor(recode(component,
+                              prop_unif    = "Logistic: uniform DIF",
+                              prop_nonunif = "Logistic: non-uniform DIF"),
+                       levels = c("Logistic: uniform DIF", "Logistic: non-uniform DIF")),
+    n_log     = if_else(component == "Logistic: uniform DIF", n_unif_sig, n_nonunif_sig),
+    item_type = if_else(is_poly, "Polytomous", "Dichotomous"),
+    tooltip   = paste0(
+      "Dataset: ", dataset, "<br>",
+      "Type: ", item_type, "<br>",
+      "MH flagged: ", n_mh_sig, " / ", n_items, "<br>",
+      "Logistic flagged: ", n_log, " / ", n_items, "<br>",
+      "N: ", scales::comma(n_persons)
+    )
+  )
+
+p <- ggplot(sc_df, aes(x = prop_mh, y = prop_log, colour = item_type, text = tooltip)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey60") +
+  geom_point(size = 2.2, alpha = 0.8) +
+  facet_wrap(~component) +
+  scale_x_continuous(labels = scales::percent_format(), limits = c(0, 1)) +
+  scale_y_continuous(labels = scales::percent_format(), limits = c(0, 1)) +
+  scale_colour_manual(values = c(Dichotomous = irw_blue, Polytomous = "#4dac26"),
+                      name = "Item type") +
+  labs(x = "Items flagged by MH", y = "Items flagged by logistic regression")
+
+ggplotly(p, tooltip = "text")
+```
 
 ### Significance vs. effect size
 
@@ -440,8 +446,9 @@ items_df |>
 
 For dichotomous items the MH odds ratio translates to the ETS Δ scale
 [@hollandthayer1985delta], which classifies DIF severity: |Δ| < 1 = negligible (A),
-1–1.5 = moderate (B), > 1.5 = large (C). Positive Δ means the item is harder for the
-focal group.
+1–1.5 = moderate (B), > 1.5 = large (C). Negative Δ means the item is harder for the
+focal group than for matched members of the reference group; positive Δ means it is
+easier.
 
 ```{r}
 #| label: fig-delta
