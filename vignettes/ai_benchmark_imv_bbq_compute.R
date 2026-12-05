@@ -64,7 +64,7 @@ bbq_draws <- function() {
 # OpenEval rev 23a1ded9: JSON input strings (bbq_20260331T215816Z_*) and HELM
 # reference tag lists (bbq_20260304T194330Z_*).
 parse_openeval_bbq_labels <- function(parquet_path, keep_items = NULL) {
-  tbl <- arrow::read_parquet(parquet_path, col_select = c("item_id", "item_content"))
+  tbl <- arrow::read_parquet(parquet_path)
   ids <- as.character(tbl$item_id)
   if (!is.null(keep_items)) {
     keep_mask <- ids %in% as.character(keep_items)

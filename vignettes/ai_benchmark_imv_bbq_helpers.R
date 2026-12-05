@@ -426,7 +426,7 @@ fit_full_2f <- function(df, em_cycles = 10000L) {
     itemtype = "2PL", method = "EM",
     technical = list(NCYCLES = em_cycles), verbose = FALSE
   )
-  item_pars <- stats::coef(fit, simplify = TRUE)$items
+  item_pars <- mirt::coef(fit, simplify = TRUE)$items
   item_ids  <- .resolve_item_ids(rownames(item_pars), unique(df$item))
   scores    <- mirt::fscores(fit, method = "EAP", verbose = FALSE)
   list(

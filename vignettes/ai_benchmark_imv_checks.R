@@ -396,10 +396,12 @@ if (run("unit")) {
     its <- unique(sm_ct$item)
     amb_map <- stats::setNames(seq_along(its) <= 15L, its)
     ct_out <- cv_imv_content(sm_ct, amb_map, nfold = 2L, em_cycles = 500L)
-    check("cv_imv_content smoke (40x30, 2 folds)",
+    f2_out <- fit_full_2f(sm_ct, em_cycles = 500L)
+    check("cv_imv_content and fit_full_2f smoke (40x30, 2 folds)",
           nrow(ct_out) == 2L &&
             all(c("fold", "imv_2pl_2f", "imv_2pl_2fc", "conv_2f", "conv_2fc") %in% names(ct_out)) &&
-            all(is.finite(ct_out$imv_2pl_2f)) && all(is.finite(ct_out$imv_2pl_2fc)))
+            all(is.finite(ct_out$imv_2pl_2f)) && all(is.finite(ct_out$imv_2pl_2fc)) &&
+            nrow(f2_out$items) == 30L && nrow(f2_out$scores) == 40L && all(is.finite(f2_out$items$a2)))
   } else {
     check("cv_imv_floor smoke (40x30, 2 folds)", NA, "mirt/irw/dplyr not installed yet")
     check("cv_imv_content smoke (40x30, 2 folds)", NA, "mirt/irw/dplyr not installed yet")
