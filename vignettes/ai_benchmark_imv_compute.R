@@ -38,6 +38,8 @@ library(purrr)
 library(furrr)
 library(tibble)
 
+source("vignettes/ai_benchmark_imv_helpers.R")
+
 args  <- commandArgs(trailingOnly = TRUE)
 SMOKE <- "smoke" %in% args
 
@@ -125,107 +127,12 @@ HUMAN_TABLES <- c("choi_2026_cmsce_2019_1", "previc_bohn2023")
 if (PILOT) BENCHMARKS <- BENCHMARKS[c("ifeval", "sorry-bench")]
 
 MIN_COVERAGE <- 0.90  # models must have answered this share of a benchmark's items
-MIN_OUTCOME  <- 5     # an item needs at least this many 0s and 1s to be kept
 J_COMMON     <- 300   # item count shared by every subsampled matrix
 N_DRAWS      <- 2     # draws per (benchmark, source), unless a benchmark sets n_draws
-NFOLD        <- 5
 
 # ==============================================================================
-# 1. Fitting helpers (shared by AI and human matrices)
+# 1. Matrix fitting (shared core helpers live in ai_benchmark_imv_helpers.R)
 # ==============================================================================
-
-# A stable integer seed per matrix, so a single matrix can be rerun on its own.
-seed_for <- function(key) {
-  x <- utf8ToInt(key)
-  as.integer(sum(x * seq_along(x)) %% .Machine$integer.max)
-}
-
-# Items with at least MIN_OUTCOME of each response.
-varying_items <- function(df) {
-  df |>
-    group_by(item) |>
-    summarise(n1 = sum(resp == 1), n0 = sum(resp == 0), .groups = "drop") |>
-    filter(n1 >= MIN_OUTCOME, n0 >= MIN_OUTCOME) |>
-    pull(item)
-}
-
-# Model specifications. The 2PL and the second factor get the same lognormal
-# slope prior used in imv.qmd; the second-factor slopes get a normal prior so
-# they can be negative. Item 1 loads only on F1, mirt's usual exploratory
-# identification. Predictions do not depend on rotation.
-fit_models <- function(items) {
-  J <- ncol(items)
-  ctl <- list(NCYCLES = 10000)
-  m_rasch <- mirt(items, 1, itemtype = "Rasch", verbose = FALSE)
-  m_2pl <- mirt(items,
-                mirt.model(paste0("F = 1-", J, "\n",
-                                  "PRIOR = (1-", J, ", a1, lnorm, 0.0, 1.0)")),
-                itemtype = "2PL", method = "EM", technical = ctl, verbose = FALSE)
-  m_2f <- mirt(items,
-               mirt.model(paste0("F1 = 1-", J, "\n",
-                                 "F2 = 2-", J, "\n",
-                                 "PRIOR = (1-", J, ", a1, lnorm, 0.0, 1.0),",
-                                 " (2-", J, ", a2, norm, 0.0, 1.0)")),
-               itemtype = "2PL", method = "EM", technical = ctl, verbose = FALSE)
-  list(rasch = m_rasch, `2pl` = m_2pl, `2f` = m_2f)
-}
-
-# P(resp = 1) for held-out (id, item) rows from a model fit to `wide`.
-# irw_predict() only handles unidimensional models, so all three models go
-# through this one path: EAP scores, then each item's trace line.
-predict_test <- function(model, wide, test) {
-  theta <- fscores(model, method = "EAP", verbose = FALSE)
-  row   <- match(test$id, wide$id)
-  cols  <- colnames(model@Data$data)
-  p <- numeric(nrow(test))
-  for (j in unique(test$item)) {
-    k   <- match(paste0("item_", j), cols)
-    idx <- which(test$item == j)
-    tr  <- probtrace(extract.item(model, k), theta[row[idx], , drop = FALSE])
-    p[idx] <- tr[, 2]
-  }
-  p
-}
-
-# Cross-validated IMV for one long 0/1 matrix. One response-level fold
-# assignment is shared by all three models, so both comparisons are scored on
-# identical held-out responses.
-cv_imv <- function(df, nfold = NFOLD) {
-  fold <- sample(rep_len(seq_len(nfold), nrow(df)))
-  per_fold <- vector("list", nfold)
-  for (k in seq_len(nfold)) {
-    train <- df[fold != k, ]
-    test  <- df[fold == k, ]
-
-    # An item that happens to lose all its 0s or 1s to the test fold can't be
-    # fit; drop it from this fold for every model alike.
-    keep  <- train |> group_by(item) |> summarise(v = n_distinct(resp) == 2, .groups = "drop") |>
-      filter(v) |> pull(item)
-    n_item_dropped <- n_distinct(train$item) - length(keep)
-    train <- train[train$item %in% keep, ]
-    test  <- test[test$item %in% keep & test$id %in% train$id, ]
-
-    wide  <- suppressMessages(irw_long2resp(train, id_density_threshold = NULL, agg_method = "first"))
-    items <- wide[, setdiff(names(wide), "id"), drop = FALSE]
-
-    t0   <- Sys.time()
-    fits <- fit_models(items)
-    p    <- map(fits, predict_test, wide = wide, test = test)
-
-    per_fold[[k]] <- tibble(
-      fold            = k,
-      n_test          = nrow(test),
-      n_item_dropped  = n_item_dropped,
-      imv_rasch_2pl   = irw_imv(test$resp, p$rasch, p$`2pl`),
-      imv_2pl_2f      = irw_imv(test$resp, p$`2pl`, p$`2f`),
-      converged_rasch = extract.mirt(fits$rasch, "converged"),
-      converged_2pl   = extract.mirt(fits$`2pl`, "converged"),
-      converged_2f    = extract.mirt(fits$`2f`, "converged"),
-      secs            = as.numeric(difftime(Sys.time(), t0, units = "secs"))
-    )
-  }
-  bind_rows(per_fold)
-}
 
 # Build one matrix from its long source data, fit it, return a summary.
 # `n` = respondents to sample (NULL keeps all); `j` = items to sample after
@@ -290,16 +197,6 @@ if (SMOKE) {
 # 2. OpenEval benchmarks from IRW: coverage filter and 0/1 coding
 #    Prepared once into CACHE_DIR; workers read only a slim id/item/resp copy.
 # ==============================================================================
-
-# Collapse obvious aliases: case, provider suffixes like ":0", and trailing
-# dates or "-preview". Used only to report how many distinct models remain.
-alias_key <- function(x) {
-  x <- tolower(x)
-  x <- sub(":[0-9]+$", "", x)
-  x <- sub("-preview(-[0-9]{2}-[0-9]{4})?$", "", x)
-  x <- sub("-(20[0-9]{2}-?[0-9]{2}-?[0-9]{2}|[0-9]{4})$", "", x)
-  x
-}
 
 long_dir <- file.path(CACHE_DIR, "long")
 dir.create(long_dir, recursive = TRUE, showWarnings = FALSE)
