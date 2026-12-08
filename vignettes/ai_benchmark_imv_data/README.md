@@ -1,0 +1,28 @@
+# Data notes for the AI-benchmark IMV vignette
+
+## bbq_item_labels.csv
+
+One row per item (998) of the IRW table `jiang_2026_openeval_bbq_helm`, with the item key and three
+metadata fields from the upstream BBQ benchmark: `context_condition` (ambig/disambig),
+`question_polarity` (neg/nonneg) and `category` (11 values). Question and answer text are not included.
+
+- Source: BBQ, https://github.com/nyu-mll/BBQ, licensed CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). The labels are reached through OpenEval,
+  `Open-Eval-Commons/OpenEval`, pinned at revision `23a1ded985b3c2cdaaddb27581a35bfabe0ad7e7`
+  (`23a1ded9`), file `item/bbq-00000-of-00001.parquet`.
+- Attribution: Parrish, A., Chen, A., Nangia, N., Padmakumar, V., Phang, J., Thompson, J., Htut, P. M.,
+  and Bowman, S. R. (2022). BBQ: A hand-built bias benchmark for question answering. Findings of the
+  Association for Computational Linguistics: ACL 2022, pp. 2086-2105. https://aclanthology.org/2022.findings-acl.165/
+- Rebuild: `Rscript vignettes/ai_benchmark_imv_bbq_compute.R labels` from the repository root. It
+  downloads the pinned parquet, keeps only the item id and the three label fields
+  (`parse_openeval_bbq_labels`), and rewrites this file. A rebuild from a fresh download gave a
+  byte-identical file (sha256 `69fbb0e2d8cb022cdeebcb04f5fb16138ad622dbbd593a5b789d97c43afc64f4`).
+  The script reads the item ids from the cached response table
+  (`~/.cache/irw/ai_benchmark_imv/long/jiang_2026_openeval_bbq_helm_resp.rds`).
+
+## model_family.csv
+
+One row per model id (57) of the same table. Rule: the family is the part of the model id before its
+first hyphen (`qwen-2.5-7b-instruct` is `qwen`, `redpajama-incite-3b-chat` is `redpajama`). It follows
+the name only, not the base model, so `vicuna` and `alpaca` are separate from `llama`. All 57 rows follow
+the rule. The analysis then merges families with fewer than 3 models into `other` (`merge_small_families`).
