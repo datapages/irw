@@ -18,7 +18,10 @@ metadata fields from the upstream BBQ benchmark: `context_condition` (ambig/disa
   (`parse_openeval_bbq_labels`), and rewrites this file. A rebuild from a fresh download gave a
   byte-identical file (sha256 `69fbb0e2d8cb022cdeebcb04f5fb16138ad622dbbd593a5b789d97c43afc64f4`).
   The script reads the item ids from the cached response table
-  (`~/.cache/irw/ai_benchmark_imv/long/jiang_2026_openeval_bbq_helm_resp.rds`).
+  (`~/.cache/irw/ai_benchmark_imv/long/jiang_2026_openeval_bbq_helm_resp.rds`, or `$AI_IMV_CACHE/long/`).
+  From a fresh clone, build that table first with `Rscript vignettes/ai_benchmark_imv_compute.R list`
+  (needs a Redivis sign-in for `irw`). It fetches the IRW tables, prepares every benchmark including
+  `jiang_2026_openeval_bbq_helm` into `long/<table>_resp.rds`, and fits nothing. Then run the `labels` step.
 
 ## model_family.csv
 
@@ -26,3 +29,13 @@ One row per model id (57) of the same table. Rule: the family is the part of the
 first hyphen (`qwen-2.5-7b-instruct` is `qwen`, `redpajama-incite-3b-chat` is `redpajama`). It follows
 the name only, not the base model, so `vicuna` and `alpaca` are separate from `llama`. All 57 rows follow
 the rule. The analysis then merges families with fewer than 3 models into `other` (`merge_small_families`).
+
+## bbq_vendor_sensitivity.csv
+
+The BBQ vendor check (C3, partial eta-squared of the second-factor score given the first, with a
+permutation p-value) for each of the five draws, three ways: families merged as in the results
+(`merged_other`: families under 3 models become `other`, 5 families, 57 models), not merged
+(`unmerged`: 9 families, 57 models), and the 8 models in `other` left out (`other_excluded`: 4 families,
+49 models). Rebuild with `Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor`; it reads the scores saved
+in `bbq_alignment_results.rds`, uses the same seeds and permutations, and stops unless the `merged_other` rows
+equal the saved results. Partial eta-squared rises mechanically with the number of groups, so compare the p-values.
