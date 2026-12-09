@@ -15,6 +15,7 @@
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R list     # inspect 5 draws + inputs
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R labels   # build bbq_item_labels.csv (no text)
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R ids      # list 57 model ids for vendor map
+#   Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor   # C3 with/without the "other" merge -> bbq_vendor_sensitivity.csv
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R pilot    # time 1 fold of draw 1
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R          # fit all + placebos + combine
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R combine  # combine fits on disk
@@ -353,6 +354,40 @@ if (sys.nframe() == 0L) {
     if (!file.exists(p)) stop("BBQ cache not found at ", p)
     df <- readRDS(p)
     cat(paste(sort(unique(df$id)), collapse = "\n"), "\n")
+    quit(save = "no")
+  }
+
+  if ("vendor" %in% args) {
+    # Vendor check (C3) rerun on the saved F1/F2 scores of the five draws with the
+    # same seeds and B as run_draw: families merged (as reported), not merged, and
+    # with the models in the merged "other" bucket left out.
+    RNGkind("L'Ecuyer-CMRG")
+    res <- readRDS(OUT_FILE)
+    variants <- list(
+      merged_other   = function(s) s$family_merged,
+      unmerged       = function(s) s$family,
+      other_excluded = function(s) ifelse(s$family_merged == "other", NA_character_, s$family_merged)
+    )
+    out <- do.call(rbind, lapply(seq_along(res$scores), function(d) {
+      key <- res$draws$key[d]
+      do.call(rbind, lapply(names(variants), function(v) {
+        s <- res$scores[[d]]
+        fam <- variants[[v]](s)
+        keep <- !is.na(fam)
+        vt <- vendor_test(s$theta1[keep], s$theta2[keep], fam[keep], B = B_PERM,
+                          seed = seed_for(paste0(key, "__c3")))
+        data.frame(draw = d, variant = v, n_models = sum(keep), n_families = length(unique(fam[keep])),
+                   f2_partial_eta2 = vt$value[vt$stat == "partial_eta2_f2"], f2_p = vt$p[vt$stat == "partial_eta2_f2"],
+                   f1_eta2 = vt$value[vt$stat == "eta2_f1"], f1_p = vt$p[vt$stat == "eta2_f1"])
+      }))
+    }))
+    chk <- out[out$variant == "merged_other", ]
+    stopifnot(isTRUE(all.equal(chk$f2_p, res$draws$vendor_f2_p)),
+              isTRUE(all.equal(chk$f2_partial_eta2, res$draws$vendor_f2_eta2)))
+    utils::write.csv(out, file.path(OUT_DIR, "bbq_vendor_sensitivity.csv"), row.names = FALSE)
+    print(out, row.names = FALSE, digits = 3)
+    print(aggregate(cbind(f2_partial_eta2, f2_p) ~ variant, out, range))
+    print(tapply(out$f2_p < 0.05, out$variant, sum))
     quit(save = "no")
   }
 
