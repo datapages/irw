@@ -512,6 +512,10 @@ if (run("sim")) {
     source("vignettes/ai_benchmark_imv_floor_helpers.R")
     source("vignettes/ai_benchmark_imv_bbq_helpers.R")
 
+    # Earlier sections switch the session to L'Ecuyer-CMRG; the set.seed() calls below
+    # were tuned on the default generator, so pin it to keep the sims order-independent.
+    RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+
     # 1. Floor-only truth -> "guessing"
     fl_guess <- lapply(1:3, function(s) {
       set.seed(100L + s)
