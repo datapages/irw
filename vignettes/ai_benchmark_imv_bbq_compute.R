@@ -5,7 +5,9 @@
 # jiang_2026_openeval_bbq_helm (N = 57 models) whether the large second-factor
 # IMV gain (+0.058 in Study 1) tracks item content (ambiguous vs disambiguated
 # context: C1 slope AUC + C2 confirmatory 2F with 10 draw-1 placebos) or model
-# vendor family (C3 partial eta-squared of F2 EAP scores given F1).
+# vendor family (C3 partial eta-squared of F2 EAP scores given F1). The vendor
+# result depends on how families are grouped (merged, not merged, other dropped),
+# so it is reported as all three together: see the `vendor` and `vendor-table` modes.
 #
 # Output:
 #   vignettes/ai_benchmark_imv_data/fits/bbq/<draw_or_placebo>.rds  (gitignored)
@@ -15,7 +17,8 @@
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R list     # inspect 5 draws + inputs
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R labels   # build bbq_item_labels.csv (no text)
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R ids      # list 57 model ids for vendor map
-#   Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor   # C3 with/without the "other" merge -> bbq_vendor_sensitivity.csv
+#   Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor   # C3 with/without the "other" merge -> bbq_vendor_sensitivity.csv + README table
+#   Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor-table  # rebuild the README table from bbq_vendor_sensitivity.csv alone
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R pilot    # time 1 fold of draw 1
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R          # fit all + placebos + combine
 #   Rscript vignettes/ai_benchmark_imv_bbq_compute.R combine  # combine fits on disk
@@ -299,6 +302,17 @@ combine_bbq <- function(draw_results, placebo_df) {
   )
 }
 
+# Summarise bbq_vendor_sensitivity.csv over the three groupings and rewrite the
+# table block in the data README (nothing in the table is typed by hand).
+write_vendor_table <- function() {
+  sens <- utils::read.csv(file.path(OUT_DIR, "bbq_vendor_sensitivity.csv"), stringsAsFactors = FALSE)
+  sm <- summarise_vendor_sensitivity(sens)
+  md <- vendor_summary_md(sm)
+  replace_marked_block(file.path(OUT_DIR, "README.md"), md)
+  writeLines(md)
+  message("Vendor check: ", vendor_grouping_verdict(sm), "; table written to ", file.path(OUT_DIR, "README.md"))
+}
+
 run_bbq_pilot <- function() {
   df  <- readRDS(bbq_resp_cache_path())
   lab <- utils::read.csv(LABELS_FILE, stringsAsFactors = FALSE)
@@ -357,6 +371,12 @@ if (sys.nframe() == 0L) {
     quit(save = "no")
   }
 
+  if ("vendor-table" %in% args) {
+    # Reads only the saved sensitivity CSV, so it runs from a fresh clone.
+    write_vendor_table()
+    quit(save = "no")
+  }
+
   if ("vendor" %in% args) {
     # Vendor check (C3) rerun on the saved F1/F2 scores of the five draws with the
     # same seeds and B as run_draw: families merged (as reported), not merged, and
@@ -388,6 +408,7 @@ if (sys.nframe() == 0L) {
     print(out, row.names = FALSE, digits = 3)
     print(aggregate(cbind(f2_partial_eta2, f2_p) ~ variant, out, range))
     print(tapply(out$f2_p < 0.05, out$variant, sum))
+    write_vendor_table()
     quit(save = "no")
   }
 
@@ -506,5 +527,6 @@ if (sys.nframe() == 0L) {
   )
   saveRDS(res, OUT_FILE)
   message("Saved to ", OUT_FILE,
-          " (content=", res$verdict_content, ", vendor=", res$verdict_vendor, ")")
+          " (content=", res$verdict_content, ", vendor=", res$verdict_vendor,
+          " for the merged grouping only; run `vendor` for all three groupings)")
 }

@@ -223,8 +223,82 @@ classify_content <- function(sig_holm, sig_raw, ratio, beats_placebo) {
 
 # Pre-specified vendor decision rule over 5 draws.
 # Never outputs "no association" (N = 57 has low power).
+# It judges one grouping of the families. The result depends on that grouping
+# (see summarise_vendor_sensitivity), so never report this verdict alone.
 classify_vendor <- function(p) {
   if (sum(p < 0.05, na.rm = TRUE) >= 4L) "associated" else "no detectable association"
+}
+
+# The three groupings of the vendor check, in reporting order. The names are the
+# `variant` values of bbq_vendor_sensitivity.csv.
+VENDOR_VARIANTS <- c(
+  merged_other   = "Merged as reported (families under 3 models become other)",
+  unmerged       = "Not merged (every family on its own)",
+  other_excluded = "Other dropped (its models left out)"
+)
+
+# One row per grouping from the long sensitivity table (one row per draw and
+# grouping): partial eta-squared range, p range and the number of draws with
+# p < 0.05. The model and family counts must be the same in every draw.
+summarise_vendor_sensitivity <- function(sens, alpha = 0.05) {
+  need <- c("draw", "variant", "n_models", "n_families", "f2_partial_eta2", "f2_p")
+  if (!all(need %in% names(sens))) stop("sensitivity table missing column(s): ",
+                                         paste(setdiff(need, names(sens)), collapse = ", "))
+  if (!all(sens$variant %in% names(VENDOR_VARIANTS))) stop("unknown variant in sensitivity table")
+  rows <- lapply(names(VENDOR_VARIANTS), function(v) {
+    d <- sens[sens$variant == v, , drop = FALSE]
+    if (nrow(d) == 0L) stop("no rows for variant ", v)
+    if (anyDuplicated(d$draw) || length(unique(d$n_models)) != 1L || length(unique(d$n_families)) != 1L) {
+      stop("variant ", v, ": draws repeat or model/family counts differ between draws")
+    }
+    data.frame(variant = v, n_models = d$n_models[1], n_families = d$n_families[1],
+               eta2_min = min(d$f2_partial_eta2), eta2_max = max(d$f2_partial_eta2),
+               p_min = min(d$f2_p), p_max = max(d$f2_p),
+               n_draws = nrow(d), n_sig = sum(d$f2_p < alpha), stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
+}
+
+# One sentence on what the three groupings say together, with the same 4-of-5
+# rule as classify_vendor.
+vendor_grouping_verdict <- function(summary, min_sig = 4L) {
+  holds <- summary$n_sig >= min_sig
+  if (all(holds))  "associated under every grouping"
+  else if (!any(holds)) "no detectable association under any grouping"
+  else "depends on how the families are grouped"
+}
+
+# Markdown table of the summary (the block kept in the data README).
+vendor_summary_md <- function(summary) {
+  f3 <- function(x) sprintf("%.3f", x)
+  f4 <- function(x) sprintf("%.4f", x)
+  rng <- function(lo, hi, f) paste(f(lo), "to", f(hi))
+  c("| Grouping | Models | Families | Partial eta-squared | p | Draws with p < 0.05 |",
+    "|---|---|---|---|---|---|",
+    sprintf("| %s | %d | %d | %s | %s | %d of %d |", VENDOR_VARIANTS[summary$variant], summary$n_models,
+            summary$n_families, rng(summary$eta2_min, summary$eta2_max, f3),
+            rng(summary$p_min, summary$p_max, f4), summary$n_sig, summary$n_draws))
+}
+
+# Rewrite the block between the two marker lines of `path` with `lines`.
+replace_marked_block <- function(path, lines, start = "<!-- vendor-table:start -->",
+                                 end = "<!-- vendor-table:end -->") {
+  txt <- readLines(path, warn = FALSE)
+  i <- which(txt == start)
+  j <- which(txt == end)
+  if (length(i) != 1L || length(j) != 1L || j <= i) stop("marker lines missing or repeated in ", path)
+  writeLines(c(txt[seq_len(i)], lines, txt[j:length(txt)]), path)
+  invisible(path)
+}
+
+# The block between the two marker lines of `path`.
+read_marked_block <- function(path, start = "<!-- vendor-table:start -->",
+                              end = "<!-- vendor-table:end -->") {
+  txt <- readLines(path, warn = FALSE)
+  i <- which(txt == start)
+  j <- which(txt == end)
+  if (length(i) != 1L || length(j) != 1L || j <= i) stop("marker lines missing or repeated in ", path)
+  txt[seq_len(j - i - 1L) + i]
 }
 
 # Random relabelings of `ambig` preserving the exact ambiguous item count.

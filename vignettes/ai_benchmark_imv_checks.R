@@ -293,6 +293,45 @@ if (run("unit")) {
         identical(classify_vendor(c(0.01, 0.02, 0.03, 0.04, 0.20)), "associated") &&
           identical(classify_vendor(c(0.01, 0.02, 0.03, 0.20, 0.30)), "no detectable association"))
 
+  syn <- do.call(rbind, lapply(1:5, function(d) data.frame(
+    draw = d, variant = names(VENDOR_VARIANTS), n_models = c(57L, 57L, 49L), n_families = c(5L, 9L, 4L),
+    f2_partial_eta2 = c(0.2, 0.3, 0.4) + d / 100, f2_p = c(0.01, if (d <= 3L) 0.04 else 0.08, 0.001))))
+  sm_syn <- summarise_vendor_sensitivity(syn)
+  check("summarise_vendor_sensitivity: ranges and draw counts on a synthetic table",
+        identical(sm_syn$n_sig, c(5L, 3L, 5L)) && identical(sm_syn$n_models, c(57L, 57L, 49L)) &&
+          isTRUE(all.equal(sm_syn$eta2_min, c(0.21, 0.31, 0.41))) && isTRUE(all.equal(sm_syn$p_max, c(0.01, 0.08, 0.001))))
+  check("vendor_grouping_verdict: depends, every, none",
+        identical(vendor_grouping_verdict(sm_syn), "depends on how the families are grouped") &&
+          identical(vendor_grouping_verdict(transform(sm_syn, n_sig = 5L)), "associated under every grouping") &&
+          identical(vendor_grouping_verdict(transform(sm_syn, n_sig = 1L)), "no detectable association under any grouping"))
+  check("summarise_vendor_sensitivity: rejects a table whose counts change between draws",
+        expect_error_matching(summarise_vendor_sensitivity(transform(syn, n_models = ifelse(draw == 2L, 56L, n_models))),
+                              "differ between draws"))
+  tmp_md <- tempfile(fileext = ".md")
+  writeLines(c("a", "<!-- vendor-table:start -->", "old", "<!-- vendor-table:end -->", "b"), tmp_md)
+  replace_marked_block(tmp_md, c("x", "y"))
+  check("replace_marked_block: swaps only the marked block",
+        identical(readLines(tmp_md), c("a", "<!-- vendor-table:start -->", "x", "y", "<!-- vendor-table:end -->", "b")) &&
+          identical(read_marked_block(tmp_md), c("x", "y")))
+  unlink(tmp_md)
+
+  sens_path <- "vignettes/ai_benchmark_imv_data/bbq_vendor_sensitivity.csv"
+  readme_path <- "vignettes/ai_benchmark_imv_data/README.md"
+  if (file.exists(sens_path) && file.exists(readme_path)) {
+    sm_real <- summarise_vendor_sensitivity(utils::read.csv(sens_path, stringsAsFactors = FALSE))
+    check("README vendor table equals the table built from bbq_vendor_sensitivity.csv",
+          identical(read_marked_block(readme_path), vendor_summary_md(sm_real)))
+    check("vendor sensitivity CSV: significant 5/5, 3/5, 5/5 and grouping-dependent",
+          identical(sm_real$n_sig, c(5L, 3L, 5L)) &&
+            identical(vendor_grouping_verdict(sm_real), "depends on how the families are grouped"),
+          paste(sprintf("%s=%d/%d", sm_real$variant, sm_real$n_sig, sm_real$n_draws), collapse = ", "))
+    readme_txt <- paste(readLines(readme_path, warn = FALSE), collapse = " ")
+    check("README states the vendor result depends on how families are grouped",
+          grepl("depends on how the families are grouped", readme_txt, fixed = TRUE))
+  } else {
+    check("README vendor table equals the table built from bbq_vendor_sensitivity.csv", FALSE, "file not found")
+  }
+
   plabs <- placebo_labels(c(TRUE, TRUE, FALSE, FALSE, FALSE), B = 5L, seed = 1L)
   check("placebo_labels: preserves count and shuffles",
         length(plabs) == 5L &&

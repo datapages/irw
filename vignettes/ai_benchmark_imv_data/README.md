@@ -38,4 +38,26 @@ permutation p-value) for each of the five draws, three ways: families merged as 
 (`unmerged`: 9 families, 57 models), and the 8 models in `other` left out (`other_excluded`: 4 families,
 49 models). Rebuild with `Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor`; it reads the scores saved
 in `bbq_alignment_results.rds`, uses the same seeds and permutations, and stops unless the `merged_other` rows
-equal the saved results. Partial eta-squared rises mechanically with the number of groups, so compare the p-values.
+equal the saved results.
+
+### How to read the vendor check
+
+The association between the second factor and model family depends on how the families are grouped. It holds
+when the small families are merged into `other` or when `other` is dropped, and it does not hold when they are
+split into single-model families (3 of 5 draws). Do not describe it as robust, and do not report one grouping
+alone: report the three together, as in the table below. The pre-specified rule (significant in at least 4 of 5
+draws) gives "associated" for the merged grouping only; the saved results file carries that one verdict.
+Partial eta-squared rises mechanically with the number of groups, so compare the p-values, not the eta-squared
+values, across groupings. At N = 57 with shared-base fine-tunes this stays descriptive.
+
+The table is built from `bbq_vendor_sensitivity.csv` by `summarise_vendor_sensitivity()` and written here by
+`Rscript vignettes/ai_benchmark_imv_bbq_compute.R vendor-table` (it needs only that CSV). Do not edit it by
+hand; `ai_benchmark_imv_checks.R` fails if it drifts from the CSV.
+
+<!-- vendor-table:start -->
+| Grouping | Models | Families | Partial eta-squared | p | Draws with p < 0.05 |
+|---|---|---|---|---|---|
+| Merged as reported (families under 3 models become other) | 57 | 5 | 0.195 to 0.293 | 0.0016 to 0.0233 | 5 of 5 |
+| Not merged (every family on its own) | 57 | 9 | 0.259 to 0.371 | 0.0058 to 0.0696 | 3 of 5 |
+| Other dropped (its models left out) | 49 | 4 | 0.307 to 0.409 | 0.0002 to 0.0011 | 5 of 5 |
+<!-- vendor-table:end -->
