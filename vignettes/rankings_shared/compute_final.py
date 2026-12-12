@@ -9,9 +9,11 @@
     1 - LL(model)/LL(uniform): the share of guessing's uncertainty the single order removes.
 
 Usage: python3 compute_final.py [--cap N] [--out results_final.json] [--only t1,t2,...]
-Resumable. Run niced with the BLAS thread variables set to 1 (see README.md).
+       python3 compute_final.py --shard 0/4     # one of four processes, writes results_final.s0.json
+       python3 compute_final.py --merge         # fold the shard files into results_final.json
+Resumable, sharded or not. Run niced with the BLAS thread variables set to 1 (see README.md).
 """
-import argparse, hashlib, json, time
+import argparse, collections, csv, hashlib, json, time
 import numpy as np
 from compute_a import CACHE, HERE, group_of, pilot
 
@@ -21,6 +23,22 @@ MIN_BALLOTS = 150
 
 def seed_of(name):
     return int(hashlib.sha256(name.encode()).hexdigest()[:8], 16)
+
+
+def load(path):
+    """pilot.load's result, read row by row so a large table is never held as a list of dicts."""
+    by, items = collections.defaultdict(list), set()
+    with open(path, newline="") as fh:
+        rd = csv.reader(fh)
+        head = next(rd)
+        a, t, i, p = (head.index(c) for c in ("id", "task", "item", "resp"))
+        for row in rd:
+            if row[i] not in pilot.RESERVED:
+                by[row[a], row[t]].append((int(row[p]), row[i]))
+                items.add(row[i])
+    items = sorted(items)
+    idx = {it: k for k, it in enumerate(items)}
+    return items, [[idx[it] for it in dict.fromkeys(x for _, x in sorted(v))] for v in by.values()]
 
 
 def train_ll(pi, thetas, B):
@@ -61,18 +79,34 @@ def main():
     ap.add_argument("--cap", type=int, default=20000)
     ap.add_argument("--out", default="results_final.json")
     ap.add_argument("--only", default=None)
+    ap.add_argument("--shard", default=None)
+    ap.add_argument("--merge", action="store_true")
     a = ap.parse_args()
     names = sorted(p.stem for p in CACHE.glob("*.csv"))
     if a.only:
         names = [x for x in names if x in set(a.only.split(","))]
     out = HERE / a.out
     results = json.load(open(out)) if out.exists() else {}
+    if a.merge:
+        for part in sorted(HERE.glob(f"{out.stem}.s*.json")):
+            results.update(json.load(open(part)))
+        out.write_text(json.dumps(results, indent=1, sort_keys=True))
+        print(len(results), "of", len(names), "tables in", out.name)
+        return
+    if a.shard:
+        k, m = map(int, a.shard.split("/"))
+        prior = json.load(open(HERE / "results_a.json"))          # deal out by earlier run time
+        todo = sorted((x for x in names if x not in results),
+                      key=lambda x: (-prior.get(x, {}).get("secs", 0), x))
+        names = todo[k::m][::-1]
+        out = out.with_name(f"{out.stem}.s{k}.json")
+        results = json.load(open(out)) if out.exists() else {}
     for i, name in enumerate(names, 1):
         if name in results:
             continue
         t0 = time.time()
         try:
-            items, ballots = pilot.load(CACHE / f"{name}.csv")
+            items, ballots = load(CACHE / f"{name}.csv")
             n, n_all = len(items), len(ballots)
             if n < 3:
                 results[name] = {"group": group_of(name), "n_items": n, "skipped": "<3 items"}
