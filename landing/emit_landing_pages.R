@@ -720,6 +720,47 @@ TAG_COLS <- c("age range", "child age (for child-focused studies)", "sample",
 
 # schema.org/Dataset. Field order is fixed and the object is built the same way
 # for every table, so two runs over unchanged data serialise byte-identically.
+# The page that states a licence, or "" when the string names no single one
+# (datapages/irw#482). "Custom" and "Permission via Email" have no such page,
+# and a licence recorded without its version ("CC BY", "CC-BY (unspecified)")
+# gets no URL because choosing a version would be a guess.
+licence_url <- function(lic) {
+  l <- trimws(chr(lic))
+  cc <- regmatches(l, regexec("^CC (BY(?:-NC)?(?:-ND|-SA)?) ([1-4]\\.[0-9])$", l, perl = TRUE))[[1]]
+  if (length(cc))
+    return(paste0("https://creativecommons.org/licenses/", tolower(cc[2]), "/", cc[3], "/"))
+  switch(l,
+    "Apache 2.0" = , "Apache License (== 2.0)" = "https://www.apache.org/licenses/LICENSE-2.0",
+    "Etalab 2.0" = "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+    "CC0 1.0"    = "https://creativecommons.org/publicdomain/zero/1.0/",
+    "GPL-2"      = , "GPL-2.0" = "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html",
+    "GPL-3"      = , "GPL-3.0" = "https://www.gnu.org/licenses/gpl-3.0.html",
+    "LGPL-3.0"   = "https://www.gnu.org/licenses/lgpl-3.0.html",
+    "MIT"        = "https://opensource.org/license/mit",
+    "ODbL 1.0"   = "https://opendatacommons.org/licenses/odbl/1-0/",
+    "ODC-By"     = "https://opendatacommons.org/licenses/by/1-0/",
+    "")
+}
+
+# schema.org `license` takes a URL or a CreativeWork. Without a URL the name is
+# given as a CreativeWork, with the recorded terms when there are any.
+jsonld_license <- function(x) {
+  u <- licence_url(x$license)
+  if (nzchar(u)) return(u)
+  w <- list("@type" = "CreativeWork", name = chr(x$license))
+  if (!blank(x$license_terms)) w$description <- chr(x$license_terms)
+  w
+}
+
+# The web addresses in the dictionary's data-URL cell. A few cells hold several
+# separated by ";", a few hold none ("Author Permission"), and some links carry
+# raw spaces.
+source_urls <- function(v) {
+  if (blank(v)) return(character(0))
+  u <- trimws(strsplit(chr(v), ";\\s*(?=https?://)|\\s+;\\s*", perl = TRUE)[[1]])
+  unique(gsub(" ", "%20", u[grepl("^https?://", u)], fixed = TRUE))
+}
+
 build_jsonld <- function(x) {
   d <- list(
     "@context"    = "https://schema.org/",
@@ -731,7 +772,7 @@ build_jsonld <- function(x) {
     datePublished = x$irw_released_date
   )
   d$description <- x$long_description
-  if (!blank(x$license))   d$license   <- x$license
+  if (!blank(x$license))   d$license   <- jsonld_license(x)
   if (!blank(x$doi_url))   d$citation  <- x$doi_url
   if (!blank(x$reference)) d$creditText <- x$reference
 
@@ -755,8 +796,10 @@ build_jsonld <- function(x) {
   d$publisher <- list(
     "@type" = "Organization", name = "Stanford University Redivis", url = "https://redivis.com")
 
-  # A simulated table is based on the script that generated it, not on a study.
-  if (x$src == "sim" && !blank(x$source_url)) d$isBasedOn <- x$source_url
+  # Where the data came from: the original deposit or, for a simulated table, the
+  # script that generated it. One address stays a string; several become an array.
+  based <- source_urls(x$source_url)
+  if (length(based)) d$isBasedOn <- based
   if (length(x$keywords)) d$keywords <- x$keywords
   if (length(x$variables)) {
     d$variableMeasured <- lapply(x$variables, function(v)
@@ -845,7 +888,8 @@ build_croissant <- function(x) {
     # A real date, taken from the manifest row for this IRW version -- never the
     # current date, which would change the file on every render (rule 1).
     datePublished = x$irw_released_date,
-    license      = if (!blank(x$license)) x$license else
+    license      = if (nzchar(licence_url(x$license))) licence_url(x$license) else
+                     if (!blank(x$license)) x$license else
                      "See the IRW record for licence terms.",
     citation     = if (!blank(x$reference)) x$reference else
                      paste0("Item Response Warehouse table '", x$table, "', IRW v",
