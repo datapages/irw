@@ -179,15 +179,15 @@ FACTS = [
      "the blanks enter only as denominators."),
     ("Held out",
      "Five folds of whole ballots. Worths are refitted on four-fifths and every mark of the "
-     "remaining fifth is scored once, so the average in equation 3 is over <i>marks</i>, not "
+     "remaining fifth is scored once, so the gain averages over <i>marks</i>, not "
      "ballots, and long ballots carry more weight."),
     ("Camps",
      "Two classes, EM for 20 iterations: each ballot gets a posterior over classes, and each "
-     "class's worths are a PL fit weighted by those posteriors. Scoring is sequential (equation "
-     "4) &mdash; a ballot is never assigned to one camp, the earlier marks just shift "
+     "class's worths are a PL fit weighted by those posteriors. Scoring goes mark by "
+     "mark: a ballot is never assigned to one camp, the earlier marks just shift "
      "&pi;<sub><i>c</i></sub>(<i>p</i>) before the next one is predicted. Fitted only where "
-     "there are at least 150 ballots, from a random Dirichlet start, which is why two runs of "
-     "the same table differ by a couple of hundredths."),
+     "there are at least 150 ballots, from three random starts, keeping the one with the best "
+     "training likelihood."),
     ("What is assumed away",
      "Plackett&ndash;Luce is Luce's choice axiom applied down the ballot: the relative odds of two "
      "candidates are the same at every position, and nothing about a mark matters except which "
@@ -298,8 +298,8 @@ def main():
     ratio, minus one, so that 0 means the fitted order is worth nothing and 0.20 means each
     observed mark is on average 20% more likely under it than under ignorance:</p>
     {EQ3}
-    <p>A per-mark quantity is the point: it is comparable across a 35-candidate mayoral race and
-    a three-name survey question, where a per-ballot likelihood is not. The <em>camps</em> gain is
+    <p>Averaging per mark keeps long ballots from scoring higher just for being long. It does not
+    adjust for the number of candidates, which the results come back to. The <em>camps</em> gain is
     the same statistic with a two-class mixture in the numerator and the single-order fit in the
     denominator. Two sets of worths, a class probability &pi;<sub><i>c</i></sub> updated by the
     marks already seen, and the next mark predicted by the blend:</p>
@@ -425,6 +425,10 @@ def main():
 </script>
 """
     (BUILD / "widget.html").write_text(html)
+    # The site page includes the same widget as a raw-HTML partial, with its own scoped CSS.
+    page = html.replace("<table ", '<table data-quarto-disable-processing="true" ')
+    (HERE.parent / "_rankings_shared_widget.qmd").write_text(
+        "```{=html}\n<style>\n" + (HERE / "widget.css").read_text() + "</style>\n" + page.strip() + "\n```\n")
     print("wrote build/widget.html; default ballot", DEFAULT, "gain", round(sm["gain"], 3))
 
 

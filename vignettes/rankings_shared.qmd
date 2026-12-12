@@ -1,0 +1,441 @@
+---
+title: "How Much of a Ranking Is Shared?"
+description: |
+  When thousands of people rank the same candidates, songs or policies, how
+  much do their rankings have in common? For every rankings table in IRW with
+  at least three named options, we ask two questions about rankings the model
+  has not seen: how much better does one shared order predict them than
+  guessing would, and how much do two orders add to one?
+date: today
+bibliography: rankings_shared_data/references.bib
+nocite: |
+  @*
+format:
+  html:
+    code-fold: true
+    toc: true
+    grid:
+      margin-width: 250px
+    toc-depth: 2
+execute:
+  echo: true
+  message: false
+  warning: false
+---
+
+```{r}
+#| label: setup
+#| echo: false
+
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(plotly)
+
+theme_set(theme_minimal(base_size = 13))
+irw_blue <- "#2166ac"
+irw_red  <- "#d73027"
+irw_grey <- "grey50"
+
+cache_path <- "rankings_shared_data/rankings_shared_results.rds"
+cache_ok   <- file.exists(cache_path)
+
+if (cache_ok) {
+  .cache     <- readRDS(cache_path)
+  summary_df <- as_tibble(.cache$summary)
+  facts      <- .cache$facts
+  n_all      <- .cache$n_all_candidates
+  n_skipped  <- .cache$n_skipped
+  date_run   <- .cache$date_run
+  data_date  <- .cache$data_date
+  is_pilot   <- isTRUE(.cache$pilot)
+} else {
+  summary_df <- tibble(table = character(), family = character(), group = character(),
+                       jurisdiction = character(), n_items = integer(), n_ballots = integer(),
+                       n_ballots_total = integer(), capped = logical(), mean_marks = numeric(),
+                       consensus = numeric(), share_removed = numeric(), camps = numeric(),
+                       camps_start_range = numeric())
+  facts <- list(); n_all <- 0L; n_skipped <- 0L
+  date_run <- data_date <- Sys.Date(); is_pilot <- FALSE
+}
+
+# Helpers for the numbers in the text
+f2  <- function(x) sprintf("%.2f", x)
+f3  <- function(x) sprintf("%.3f", x)
+pc  <- function(x) sprintf("%.0f%%", 100 * x)
+big <- function(x) format(x, big.mark = ",")
+tab <- function(t) summary_df[match(t, summary_df$table), ]
+lnk <- function(t, text = paste0("`", t, "`")) {
+  sprintf("[%s](https://itemresponsewarehouse.org/tables/%s/)", text, t)
+}
+elec   <- filter(summary_df, family == "Elections")
+camped <- filter(summary_df, !is.na(camps))
+grp <- function(g) {
+  d <- filter(summary_df, group == g); k <- filter(d, !is.na(camps))
+  list(n = nrow(d), n_camps = nrow(k), beat = sum(k$camps > k$consensus),
+       cons = median(d$consensus), camps = median(k$camps), marks = median(d$mean_marks))
+}
+rest <- filter(camped, family == "Elections", !group %in% c("nsw", "alaska"))
+six  <- c("nsw", "nyc", "alaska", "mpls", "sf", "oakland")
+size_med <- function(lo, hi) median(elec$consensus[elec$n_items >= lo & elec$n_items <= hi])
+rho <- function(d, v) cor(d$n_items, d[[v]], method = "spearman")
+
+knitr::opts_chunk$set(eval = cache_ok)
+```
+
+```{r}
+#| label: cache-warning
+#| echo: false
+#| eval: true
+#| output: asis
+
+if (!cache_ok) cat(
+  "::: {.callout-warning}\n",
+  "**Cache not found** — figures and tables will not appear. Generate results ",
+  "by running the compute script, then re-render:\n\n",
+  "```r\nRscript vignettes/rankings_shared_compute.R\n```\n",
+  ":::\n", sep = ""
+)
+```
+
+```{r}
+#| label: pilot-warning
+#| echo: false
+#| eval: true
+#| output: asis
+
+if (cache_ok && is_pilot) cat(
+  "::: {.callout-warning}\n",
+  "**Draft preview.** The final fits are still running, so the numbers on this ",
+  "render come from an earlier run and will change slightly.\n",
+  ":::\n", sep = ""
+)
+```
+
+::: {.callout-note appearance="simple"}
+This vignette — the dataset search, the compute script, the analysis design,
+and the writing below — was produced largely by Claude (Anthropic), working
+from a task specification and with human review. Check the compute script
+([`compute_final.py`](https://github.com/datapages/irw/blob/main/vignettes/rankings_shared/compute_final.py))
+directly if you are relying on the numbers here.
+:::
+
+{{< include _exploratory.qmd >}}
+
+## Motivation
+
+A ranked ballot records more than a winner. In the
+`r lnk("rcv_burlington_20060307_mayor", "2006 mayoral election in Burlington, Vermont")`,
+9,784 voters ranked up to five of six candidates. The official count reduced
+those rankings to a final round of 4,761 votes to 3,986. That settles who won.
+It does not say how much the voters' rankings had in common.
+
+That is the question here. We start with one ballot, then ask it of every
+table in the IRW's [rankings family](../rankings_standard.qmd).
+
+{{< include _rankings_shared_widget.qmd >}}
+
+Read together, the two numbers separate a few cases. A high consensus gain with
+a small camps gain means one order describes most ballots well, as in
+Burlington. A low consensus gain with a larger camps gain means the voters are
+split, and knowing a voter's side helps. When both are low, neither one order
+nor two says much.
+
+The [conjoint vignette](conjoint.qmd) asks a related question of experiments:
+how well attributes predict the choices of someone the model has not seen.
+
+## Data and methods
+
+### Dataset selection
+
+```{r}
+#| label: filter-datasets
+#| eval: false
+
+rankings <- irw_list_tables(source = "rank")
+```
+
+We use all `r big(n_all)` rankings tables released as of
+`r format(data_date, "%B %d, %Y")`. We fit the `r nrow(summary_df)` that have at
+least three named options. The other `r n_skipped` have one or two, and with so
+few a ranking is little more than a vote share.
+
+Most are ranked-choice elections (`r nrow(elec)`). The rest are
+`r sum(summary_df$family == "Debian votes")` votes by Debian developers,
+`r sum(summary_df$family == "Juries")` juries (Eurovision and the Ballon d'Or)
+and `r sum(summary_df$family == "Surveys")` surveys that asked for a ranking.
+
+### Per-table computation
+
+For each table:
+
+1. Split the ballots into five parts. Fit a Plackett–Luce model
+   [@luce1959; @plackett1975] to four parts and use it to predict each mark on
+   the fifth, until every ballot has been predicted once.
+2. Compare those predictions with picking at random among the candidates not
+   yet marked. This gives the **consensus gain**.
+3. In tables with at least 150 ballots, do the same with two sets of worths
+   instead of one, and compare with the single order. This gives the **camps
+   gain**. The two-camp fit depends on random starting values, so we fit it from
+   three starts and keep the one that best describes the training ballots.
+
+Both gains are averages per mark: 0 means no improvement, and 0.20 means each
+mark is on average 20% more likely. Tables with more than 20,000 ballots are
+fitted on a random 20,000. Overvotes and write-ins the source does not name are
+dropped, and only a candidate's first mark on a ballot counts.
+
+The fitting is in Python rather than R because the `PlackettLuce` package
+[@turner2020] drops unmarked candidates from each choice, and we need them kept
+(see [Limitations](#limitations)). Where the two approaches fit the same model,
+[their worths agree to four decimal places](https://github.com/datapages/irw/issues/389).
+
+## Results
+
+### One order or two?
+
+```{r}
+#| label: fig-cloud
+#| fig-cap: "Consensus gain against camps gain, one point per table. Above the dashed line, the second order is worth more than the first. Triangles are tables with under 150 ballots, too few to fit two camps: they have no camps gain, and sit at the bottom only to show their consensus gain. Both axes are logarithmic; values below 0.003 (consensus) or 0.001 (camps) are drawn at the edge. Hover for details."
+#| fig-width: 9
+#| fig-height: 7.5
+
+fam_levels <- c("Elections", "Debian votes", "Juries", "Surveys")
+cloud <- summary_df |>
+  mutate(
+    family = factor(family, fam_levels),
+    kind = ifelse(is.na(camps), "Under 150 ballots", "Two camps fitted"),
+    x = pmax(consensus, 0.003),
+    y = ifelse(is.na(camps), 0.001, pmax(camps, 0.001)),
+    text = sprintf("%s<br>consensus gain %.3f<br>camps gain %s<br>%d candidates, %s ballots",
+                   table, consensus, ifelse(is.na(camps), "not fitted", sprintf("%.3f", camps)),
+                   n_items, big(n_ballots_total)))
+p <- ggplot(cloud, aes(x, y, text = text)) +
+  geom_line(data = tibble(x = c(0.003, 2), y = c(0.003, 2)), aes(x, y), inherit.aes = FALSE,
+            linetype = "dashed", colour = irw_grey) +
+  geom_point(aes(shape = kind, colour = kind), alpha = 0.55, size = 1.9) +
+  facet_wrap(~family) +
+  scale_x_log10(breaks = c(0.01, 0.1, 1, 10), labels = c("0.01", "0.1", "1", "10")) +
+  scale_y_log10(breaks = c(0.001, 0.01, 0.1, 1), labels = c("0.001", "0.01", "0.1", "1")) +
+  scale_shape_manual(values = c("Two camps fitted" = 16, "Under 150 ballots" = 2)) +
+  scale_colour_manual(values = c("Two camps fitted" = irw_blue, "Under 150 ballots" = irw_red)) +
+  labs(x = "Consensus gain", y = "Camps gain", shape = NULL, colour = NULL) +
+  theme(legend.position = "bottom", panel.spacing = unit(1.2, "lines"))
+ggplotly(p, tooltip = "text") |> layout(legend = list(orientation = "h", y = -0.12)) |>
+  config(displayModeBar = FALSE)
+```
+
+```{r}
+#| label: numbers
+#| echo: false
+nsw <- grp("nsw"); ak <- grp("alaska"); nyc <- grp("nyc"); sf <- grp("sf")
+oak <- grp("oakland"); mpls <- grp("mpls"); ev <- grp("eurovision"); bd <- grp("ballondor")
+fam_med <- tapply(summary_df$consensus, summary_df$family, median)
+hd <- facts$hd10
+```
+
+The median election has a consensus gain of `r f2(fam_med["Elections"])`.
+Debian votes are similar (`r f2(fam_med["Debian votes"])`). Eurovision juries are
+lower, at `r f2(ev$cons)`: five professional jurors per country, ranking the same
+16 to 26 performances, agree only modestly. The three Ballon d'Or juries are much
+higher (`r f2(bd$cons)`), partly because each juror names only five or ten of
+the 25 to 30 nominees. They sit at the bottom of their panel because they have no
+camps gain, not because it is zero: each has about 100 ballots.
+
+Two orders beat one, in the sense that the camps gain is larger than the
+consensus gain, in `r sum(camped$camps > camped$consensus)` of
+`r nrow(camped)` tables. Most of those are in two places:
+
+- **New South Wales:** `r nsw$beat` of `r nsw$n` state election districts.
+- **Alaska:** `r ak$beat` of `r ak$n` contests, mostly legislative races with
+  three or four candidates.
+
+Elsewhere it is uncommon: `r sum(rest$camps > rest$consensus)` of `r nrow(rest)`
+other election tables, including `r nyc$beat` of `r nyc$n_camps` New York
+primaries and `r sf$beat` of `r sf$n_camps` San Francisco contests. One plausible
+reason is party. New South Wales and Alaska put rival parties on one ballot, while
+New York's primaries are within a party and many US city races are nonpartisan.
+These places also differ in their voting rules, and nothing here separates the
+explanations.
+
+### A split electorate up close
+
+`r lnk("rcv_alaska_20221108_hd10", "Alaska's House District 10 in 2022")` had
+three candidates and `r big(hd$n)` ballots. Its consensus gain is
+`r f3(tab("rcv_alaska_20221108_hd10")$consensus)` and its camps gain
+`r f3(tab("rcv_alaska_20221108_hd10")$camps)`.
+
+```{r}
+#| label: tbl-hd10
+#| tbl-cap: "Alaska House District 10, 2022: what voters marked second, by first choice."
+#| echo: false
+
+cands <- names(sort(unlist(hd$first), decreasing = TRUE))
+share <- function(a, b) { v <- hd$then[[a]][[b]]; if (is.null(v)) "–" else pc(v) }
+tibble(
+  `First choice`     = cands,
+  `Share of ballots` = vapply(cands, \(a) pc(hd$first[[a]]), ""),
+  `No second choice` = vapply(cands, share, "", b = "stop"),
+  `Then c01` = vapply(cands, share, "", b = "c01"),
+  `Then c02` = vapply(cands, share, "", b = "c02"),
+  `Then c03` = vapply(cands, share, "", b = "c03")
+) |> knitr::kable(align = "lrrrrr")
+```
+
+Voters split between c02 and c03. Most stopped there, but those who continued
+usually picked c01 over the other leading candidate. A single order cannot
+describe that: it makes first marks `r pc(hd$first_cons)` more likely than
+guessing does, and later marks `r pc(-hd$later_cons)` *less* likely. Two camps
+find the two blocs (`r pc(hd$pi[1])` and `r pc(hd$pi[2])` of ballots), and once
+the first mark shows a voter's side, the second is much easier to predict.
+
+The same pattern shows across the `r facts$alaska_split_n` Alaska contests where two
+orders beat one. Among voters for the two leading candidates who marked a second
+choice, the share giving it to the other leader is
+`r pc(facts$alaska_other_leader_median)` in the median contest.
+
+Debian's votes on
+`r lnk("debian_2019_gr_init_systems", "init systems in 2019")` and
+`r lnk("debian_2026_gr_llm_usage", "LLM usage in 2026")` also have a larger camps
+gain (`r f2(tab("debian_2019_gr_init_systems")$camps)` and
+`r f2(tab("debian_2026_gr_llm_usage")$camps)`) than consensus gain
+(`r f2(tab("debian_2019_gr_init_systems")$consensus)` and
+`r f2(tab("debian_2026_gr_llm_usage")$consensus)`).
+
+### Longer lists score higher
+
+The consensus gain tends to be higher when there are more candidates, whether or
+not voters agree about them. Guessing among three names is right a third of the
+time; among thirty it is almost never right. So in a long list, a model that has
+learned only that most candidates get few votes already beats guessing easily.
+
+Elections with three candidates have a median gain of `r f2(size_med(3, 3))`, and
+those with ten or more `r f2(size_med(10, Inf))`. The extreme case is
+`r lnk("rcv_easthampton_20211102_mayor", "Easthampton, Massachusetts, in 2021")`,
+at `r sprintf("%.1f", tab("rcv_easthampton_20211102_mayor")$consensus)`: its file
+lists 63 write-in names beside four printed ones, and nearly all the marks go to
+those four.
+
+To compare lists of different lengths, we can ask instead what share of the
+uncertainty in guessing the single order removes. This runs from 0 (no better than
+guessing) to 1 (every mark predicted perfectly), and can dip below 0 for a model
+worse than guessing. It is also known as McFadden's pseudo-R², measured against
+equal chances.
+
+```{r}
+#| label: fig-length
+#| fig-cap: "Two ways to score the single order, against the number of candidates, for every fitted table. Left: the consensus gain (logarithmic axis). Right: the share of guessing's uncertainty removed. Hover for details."
+#| fig-width: 9
+#| fig-height: 4.5
+
+len_df <- summary_df |>
+  transmute(n_items, family,
+            text = sprintf("%s<br>%d candidates<br>consensus gain %.3f<br>share removed %.2f",
+                           table, n_items, consensus, share_removed),
+            consensus = pmax(consensus, 0.003), share_removed)
+base <- function(y, ylab) ggplot(len_df, aes(n_items, .data[[y]], text = text)) +
+  geom_point(colour = irw_blue, alpha = 0.45, size = 1.7) +
+  scale_x_log10(breaks = c(3, 5, 10, 20, 50)) +
+  labs(x = "Candidates", y = ylab)
+p1 <- base("consensus", "Consensus gain") +
+  scale_y_log10(breaks = c(0.01, 0.1, 1, 10), labels = c("0.01", "0.1", "1", "10"))
+p2 <- base("share_removed", "Share of uncertainty removed")
+subplot(ggplotly(p1, tooltip = "text"), ggplotly(p2, tooltip = "text"),
+        titleX = TRUE, titleY = TRUE, margin = 0.05) |>
+  config(displayModeBar = FALSE)
+```
+
+Among elections, the rank correlation with the number of candidates falls from
+`r f2(rho(elec, "consensus"))` for the gain to `r f2(rho(elec, "share_removed"))`
+for the share. By this measure a single order removes
+`r pc(median(elec$share_removed))` of the uncertainty in the median election, and
+`r pc(median(summary_df$share_removed[summary_df$group == "eurovision"]))` for the
+median Eurovision jury. Neither measure separates agreement about order from votes
+piling up on a few candidates.
+
+### The tables at the edges
+
+```{r}
+#| label: tbl-edges
+#| tbl-cap: "The highest and lowest consensus gains, and the tables where the camps gain most exceeds the consensus gain. An asterisk marks tables fitted on 20,000 of their ballots."
+#| echo: false
+
+edge <- function(d, label) d |> head(5) |>
+  transmute(` ` = c(label, rep("", n() - 1)), Table = lnk(table),
+            Candidates = n_items, Ballots = paste0(big(n_ballots_total), ifelse(capped, "*", "")),
+            `Marks per ballot` = f2(mean_marks), Consensus = f3(consensus),
+            `Share removed` = f2(share_removed), Camps = ifelse(is.na(camps), "–", f3(camps)))
+bind_rows(
+  edge(arrange(summary_df, desc(consensus)), "Highest"),
+  edge(arrange(summary_df, consensus), "Lowest"),
+  edge(arrange(camped, desc(camps - consensus)), "Camps ahead")
+) |> knitr::kable(align = "llrrrrrr")
+```
+
+## Limitations
+
+- **Unmarked candidates count as passed over.** If a voter marks three of six
+  candidates, we treat the other three as available and not chosen. The
+  `PlackettLuce` R package instead treats them as if they had not been on the
+  ballot. This choice matters more than any other on the page: fitted the
+  package's way and scored as we do here, Burlington's consensus gain falls from
+  0.48 to 0.31, and in at least one New South Wales district it drops below zero,
+  worse than guessing. Our reading is natural for a ballot paper, and less clear
+  for a survey that asked only for a top few.
+- **Small camps gains are noise.** The two-camp fit starts from random values, and
+  refits can land in different places. Differences below about 0.02 should not be
+  read. In `r sum(camped$camps < 0)` tables the camps gain is negative, meaning two
+  camps predicted unseen ballots worse than one order.
+- **A few places dominate.** Each point is one contest, and
+  `r sum(summary_df$group %in% six)` of the `r nrow(summary_df)` come from just six
+  places: `r nsw$n` are New South Wales districts, and the other
+  `r sum(summary_df$group %in% six[-1])` are from New York, Alaska, Minneapolis,
+  San Francisco and Oakland. The overall medians mostly describe those places, not
+  ranked-choice elections in general.
+- **What was left out.** `r n_skipped` tables have fewer than three named options.
+  Marks for write-ins that the source does not name, and overvotes, are dropped. The
+  `r sum(summary_df$capped)` tables with more than 20,000 ballots are fitted on a
+  random 20,000, and we have not checked how much that matters.
+
+## Reproducibility
+
+```{r}
+#| echo: false
+#| output: asis
+#| eval: true
+source("../components/source_links.R")
+irw_source_links(extra = c("rankings_shared/compute_final.py", "rankings_shared/pilot/pilot.py",
+                           "rankings_shared/facts.py"))
+```
+
+{{< include ../components/_data-version.qmd >}}
+
+Results were computed on `r format(date_run, "%B %d, %Y")` from `irw_rank` v2.1 and
+`irw_rank_2` v2.1, both released `r format(data_date, "%B %d, %Y")`. To regenerate:
+
+```bash
+# 1. Stage the tables and fit the models (several hours on one core)
+cd vignettes/rankings_shared
+python3 stage_rank.py
+python3 compute_final.py
+python3 facts.py results_final.json
+python3 make_widget.py
+cd ../..
+
+# 2. Pack the results and re-render this page
+Rscript vignettes/rankings_shared_compute.R
+quarto render vignettes/rankings_shared.qmd
+```
+
+::: {.callout-tip}
+To cite the datasets used, run:
+
+```r
+irw_save_bibtex(summary_df$table, source = "rank",
+                output_file = "rankings_shared_data/references.bib")
+```
+:::
+
+---
+
+## References
