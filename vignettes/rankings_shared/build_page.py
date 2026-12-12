@@ -183,209 +183,173 @@ def main():
     body = f"""
 <div class="wrap">
 <div class="col">
-<p class="eyebrow">IRW vignette · draft, second run</p>
+<p class="eyebrow">IRW vignette · draft</p>
 <h1>How much of a ranking is shared?</h1>
 <p class="lede">Two numbers per table, computed the same way for a six-candidate mayoral
 election and for five jurors ranking twenty-six songs: how much a single consensus order
 buys you over knowing nothing, and how much more two orders buy you over one.</p>
 
-<div class="flag"><strong>Draft, rerun 2026-11-02.</strong> A working artifact for Ben to read, not the
-posted vignette. It reads both shards of the family, <code>irw_rank</code> v2.1 (950 tables) and
-<code>irw_rank_2</code> v2.1 (68 tables): {S['n_results']:,} tables and 99,224,348 rows, released
-2026-11-02. <span class="num">{S['n_fitted']}</span> tables fitted, {S['n_skipped']} skipped because
-only two candidates stood (there is nothing to rank; {skipped['alaska']} of them are Alaska legislative
-seats, {skipped['nyc']} New York council primaries, {skipped['oakland']} Oakland contests), and nothing
-failed. Tables over 20,000 ballots are fitted on a seeded 20,000-ballot sample ({S['n_capped']} of them).
-The October draft covered 437 tables; the 581 new ones are almost all FairVote ballot files from
-US cities, plus three Ballon d'Or juries. The open choice is in <em>One problem with the statistic</em>
-below, and the new data make it more pressing, not less; the limitations section is yours.</div>
+<div class="flag"><strong>Draft.</strong> Not the posted vignette. It reads both shards of the
+family, <code>irw_rank</code> v2.1 (950 tables) and <code>irw_rank_2</code> v2.1 (68 tables):
+{S['n_results']:,} tables and 99,224,348 rows, released 2026-11-02.
+<span class="num">{S['n_fitted']}</span> tables are fitted. The other {S['n_skipped']} are left out
+because they have fewer than three named options, too few to separate a shared order from a vote
+share. Tables over 20,000 ballots are fitted on a seeded 20,000-ballot sample ({S['n_capped']} of
+them). Still open: how to handle
+the number of candidates (see <em>One problem with the statistic</em>).</div>
 </div>
 
 {widget}
 
 <div class="col">
 <h2>The ballots, and what a count throws away</h2>
-<p>The 2006 mayoral election in Burlington, Vermont was run by instant runoff among six
+<p>The <a href="https://itemresponsewarehouse.org/tables/rcv_burlington_20060307_mayor/">2006 mayoral election in Burlington, Vermont</a> was run by instant runoff among six
 candidates, five positions on the ballot. The city certified a final round of 4,761 votes to
 3,986; a count written against the IRW table reproduces it (4,761 to 3,985, the one vote a
 documented discrepancy in the city's own file). That count is a good check on the table and a
 poor summary of it. The city received 9,865 ballots; 9,784 of them ranked at least one
-candidate (77 were blank and 4 marked only an overvote), and that is the table. The certified
-final round accounts for 8,746 of those, the other 1,038 having ranked neither finalist and
-been set aside as exhausted. So the count uses the ballots to answer one question, who wins,
-and in doing so collapses 9,784 orderings over six candidates into two numbers. Burlington is
-also the standing example of what the collapsed part can hold: the Condorcet winner, the
-candidate who beat each rival head to head, lost the runoff.</p>
+candidate (77 were blank and 4 marked only an overvote), and that is the table. In our
+count, the final round accounts for 8,746 of those; the other 1,038 ranked neither finalist. So the
+count uses the ballots to answer one question, who wins, and in doing so collapses 9,784 orderings
+over six candidates into two numbers.</p>
 <p>So we ask something the count cannot. We fix a single order of the candidates and use it to
 predict each next mark on a held-out ballot. How much better is that than guessing among the
 candidates not yet marked? We call it the <em>consensus gain</em>. Then we allow two orders instead
 of one, let the ballots sort themselves between them, and ask how much the second order adds.
-We call that the <em>camps gain</em>. Every ranking in IRW, however short, yields both.</p>
-<p>Both are per-mark likelihood ratios against a reference, so they read the same way: 0 means
-the model adds nothing, 0.20 means each mark is on average 20% more likely under it than under
-the reference. The reference differs, and that is the point. The consensus gain is scored
-against ignorance, the camps gain against the consensus order, so the second number is what the
-first one missed. One caution before reading them together: the camps gain is scored mark by
-mark, and before a ballot's first mark the model cannot tell which camp it is from, so it predicts
-that mark with the blend of the two camps, which is almost exactly the consensus ranking. The
-first mark earns no camps credit. What the camps gain detects is disagreement that <em>persists
-down the ballot</em>: knowing a voter's first choice changes what they will do next. A split that
-lives only in the first choice is invisible to it. Read together, then: a high consensus gain
-with a camps gain near zero is an electorate whose ranking is shared once the first mark is made,
-whether because it agrees about the order or because the field is so lopsided that one order is
-all there is to know (Burlington is the first, split on one candidate and agreed on the other
-five; the 35-candidate Minneapolis race is the second, which is why the baseline question below
-matters). A low consensus gain with a camps gain above it is an electorate of two minds all the
-way down: the first mark tells you the camp and the camp tells you the rest. Alaska's three-way
-general elections, where a ballot's first mark predicts a second mark for the minor candidate
-rather than the other bloc's, are the clean case. Both low is indifference or noise; both high is a split electorate whose camps still
-rank most of the field alike. The ratio of the two, camps over consensus, is the page's
-one-number summary of structure: below one, a consensus with dissent; above one, a contest
-between blocs.</p>
-
-<h3>The two numbers</h3>
-<p>Both are held-out likelihood ratios, the arithmetic of the widget above. We fit Plackett–Luce, one worth per candidate, each
-mark a choice among those still available, on four-fifths of the ballots and score the
-remaining fifth, mark by mark, against a uniform choice among the unmarked candidates. The
-statistic is <code>exp(mean log-likelihood difference per choice) − 1</code>: a consensus gain
-of 0.20 means the fitted order makes each observed mark 20% more likely than ignorance does.
-The camps gain is the same quantity for a two-class Plackett–Luce mixture, scored against the
-single-order fit and reported only where there are at least 150 ballots to split.</p>
-<p class="flag"><strong>On the statistic.</strong> This form, a per-mark geometric-mean likelihood ratio
-against a uniform draw, is held for now and is ours, not a named statistic. The same two
-ingredients appear under three standard labels, any of which the page could report instead or
-alongside: the <em>logarithmic score</em> difference in bits per mark (log<sub>2</sub>(1 + gain), the
-forecast-verification form, with a house precedent in the bits-per-item vignette); the
-<em>perplexity ratio</em>, since gain + 1 is exactly uniform perplexity over model perplexity;
-and McFadden's <em>&rho;&sup2;</em>, 1 &minus; LL(model)/LL(null), the discrete-choice convention,
-whose standard null predicts each alternative at its share. That last null is the
-marginal-popularity baseline discussed below, so adopting &rho;&sup2; would settle the baseline
-question at the same time. A K-way IMV generalisation remains the other candidate.</p>
+We call that the <em>camps gain</em>. A table needs at least three named options to
+get the first number, and at least 150 ballots to get the second.</p>
+<p>Both are average likelihood ratios per mark, scored on ballots the model has not seen. 0 means no
+improvement, and 0.20 means each mark is on average 20% more likely. What differs is the comparison:
+the consensus gain is measured against guessing, the camps gain against the single order. So the
+second number is what the first one missed.</p>
+<p>Read together, they separate a few cases. A high consensus gain with a small camps gain means one
+order describes most ballots well, as in Burlington. A low consensus gain with a larger camps gain
+means the electorate is split and knowing the side helps, as in several Alaska contests below. When
+both are low, neither one order nor two says much.</p>
+<p>The same quantity goes by other names. log<sub>2</sub>(1 + gain) is the difference in
+<em>logarithmic score</em>, in bits per mark, and 1 + gain is the ratio of the uniform model's
+<em>perplexity</em> to the fitted model's.</p>
 
 <h2>What {S['n_fitted']} tables look like</h2>
-<p>The families still separate (Figure 1), but the widest spread is now <em>within</em> elections,
-and it tracks the length of the ballot (Figure 2).</p>
+<p>The families separate (Figure 1), but the widest spread is <em>within</em> elections,
+and it tracks the number of candidates (Figure 2).</p>
 </div>
 
 {cloud}
 
 <div class="col">
 <p>Elections have a median consensus gain of <span class="num">{e['cons_med']:.2f}</span> across
-<span class="num">{e['n']}</span> contests in New South Wales and {S['n_election_groups'] - 1} US
-jurisdictions, and a range from 0.00 to {e['cons_max']:.1f}. The top of the corpus is no longer
-Minneapolis. It is <code>rcv_easthampton_20211102_mayor</code>, a Massachusetts city whose 2021
-mayoral file codes 63 written-in names as candidates, 67 in all, with 1.7 marks a ballot: once the
-model learns that 65 of them are nobody's choice, every held-out mark looks twenty times more
-likely than a uniform guess. Cambridge's STV council and school races (23 to 45 candidates) and
-Portland, Oregon's first ranked council elections sit just below it for the same reason. At the
+<span class="num">{e['n']}</span> contests, from New South Wales, {S['n_election_groups'] - 3} US
+jurisdictions and a few French experimental votes, with a range from 0.00 to {e['cons_max']:.1f}. The highest of them is
+<code>rcv_easthampton_20211102_mayor</code>, a Massachusetts city whose 2021
+mayoral file codes 63 written-in names as candidates, 67 in all, with 1.7 marks a ballot: nearly all
+the marks go to the four printed names, so a model that learns this makes each mark on average more
+than twenty times as likely as a uniform guess. The next highest are Cambridge's 2023 school committee
+race (45 candidates, 4.0) and Minneapolis's 2013 mayoral race (35 candidates, 2.75). At the
 other end, the {eb['3']['n']} three-candidate contests have a median gain of {eb['3']['cons_med']:.3f};
 four or five candidates give {eb['4-5']['cons_med']:.2f}, six to nine {eb['6-9']['cons_med']:.2f},
 ten or more {eb['10+']['cons_med']:.2f}. Debian's developers, voting on project resolutions, sit at
-<span class="num">{d['cons_med']:.2f}</span>, which is what a four-candidate municipal election
-looks like. Eurovision juries remain the least consensual bodies in the corpus, median
-<span class="num">{ev['cons_med']:.2f}</span> across eighteen shows: five professional jurors per
-country, ranking the same twenty-six performances they have all just watched, agree less about what
-they saw than a city's voters agree about who should run it. The three Ballon d'Or juries, new this
-run, score {bd['cons_med']:.2f} and look like the other end of the jury world, but they are top-five
-and top-ten ballots over 25 to 30 names, so the same concentration mechanism is doing most of the
-work. The survey rankings post {s['cons_med']:.2f} across {s['n']} tables and the French
-37-name European Parliament lists are, again, at the top.</p>
-<p>The camps gain is where the corpus pays for its breadth, and the new tables sharpen the
-finding. A second order beats a single one in <span class="num">{S['camps_beat']}</span> of
-{S['n_with_camps']} tables, and they are in two places. <span class="num">{nsw['camps_beat']}</span>
-of the {nsw['n']} New South Wales districts, as before: optional preferential voting, six candidates
+<span class="num">{d['cons_med']:.2f}</span>, close to the
+elections with six to nine candidates. Eurovision juries have the lowest median of the main sources,
+<span class="num">{ev['cons_med']:.2f}</span> across eighteen shows, even though long lists tend to
+push the gain up: five professional jurors per
+country, ranking the same 16 to 26 performances, agree only modestly about what they saw. The three Ballon d'Or juries
+score {bd['cons_med']:.2f} and look like the other end of the jury world, but they are top-five
+and top-ten ballots over 25 to 30 names, so the same concentration is doing much of the
+work. They appear at the bottom of their panel in Figure 1 because they have no camps gain, not
+because it is zero: each has about 100 ballots, under the 150 we require before fitting two camps.
+The twelve Eurovision semi-finals are there for the same reason. The survey rankings post {s['cons_med']:.2f} across {s['n']} tables and the French
+37-name European Parliament lists are at the top of that group.</p>
+<p>The camps gain is where the corpus pays for its breadth. A second order beats a single one in <span class="num">{S['camps_beat']}</span> of
+{S['n_with_camps']} tables, and {nsw['camps_beat'] + ak['camps_beat']} of those are in two places. <span class="num">{nsw['camps_beat']}</span>
+of the {nsw['n']} New South Wales districts: optional preferential voting, six candidates
 to a district, {nsw['marks_med']} marks to a ballot, voters in party blocs, median consensus
 {nsw['cons_med']:.3f} and a further {nsw['camps_med']:.3f} from splitting the electorate in two.
-And <span class="num">{ak['camps_beat']}</span> of {ak['n']} Alaska legislative seats, which are
-three- and four-candidate top-four general elections whose ballots show two large blocs that each
-rank the minor candidate second and the other bloc's candidate almost never: consensus
-{ak['cons_med']:.3f}, camps {ak['camps_med']:.3f}, the one group of elections where the second
-order is worth more than the first. Everywhere else in the United States the
-mixture finds almost nothing: {nyc['camps_beat']} of {nyc['n_camps']} New York primaries,
+And <span class="num">{ak['camps_beat']}</span> of {ak['n']} Alaska contests, mostly
+three- and four-candidate legislative generals. There the two leading candidates each have a large
+bloc, and voters who mark a second choice usually give it to a minor candidate: across those
+{ak['camps_beat']} contests, a median of 25% give it to the other leading candidate instead. Over all
+{ak['n']}, the medians are consensus
+{ak['cons_med']:.3f}, camps {ak['camps_med']:.3f}, so in the typical Alaska contest the second order is
+worth more than the first. Elsewhere that is uncommon: {nyc['camps_beat']} of {nyc['n_camps']} New York primaries,
 {sf['camps_beat']} of {sf['n_camps']} San Francisco contests, {oak['camps_beat']} of {oak['n_camps']}
-in Oakland, {mpls['camps_beat']} of {mpls['n_camps']} in Minneapolis; outside New South Wales,
-{nn['camps_beat']} of {nn['n_camps']} election tables in all. Debian is {G['debian']['camps_beat']} of
-{G['debian']['n']}, Eurovision finals none of six. One order describes a city council race in a
-one-party city. It does not describe a state seat in New South Wales or a top-four general in
-Alaska, and the difference is the party structure of the field, not the voting rule.</p>
+in Oakland, {mpls['camps_beat']} of {mpls['n_camps']} in Minneapolis, and
+{nn['camps_beat'] - ak['camps_beat']} of {nn['n_camps'] - ak['n_camps']} across all elections outside
+New South Wales and Alaska. Debian is {G['debian']['camps_beat']} of
+{G['debian']['n']}, Eurovision finals none of six. One plausible reason is party
+structure: New South Wales districts and Alaska generals put rival parties on one ballot, while New
+York's primaries are within a party and many US city races are nonpartisan. These places also differ in
+their voting rules and ballot lengths, and nothing here separates those explanations.</p>
 <p>The small cases are legible in the same way. Alaska's House District 10 in 2022 (consensus
 0.041, camps 0.145) is three candidates and 6,797 ballots: c02 takes 52% of first marks, c03 43%,
-c01 5%. The single fitted ranking, c02 then c03 then c01, barely beats a coin toss on first marks
-and is wrong on second ones. It predicts c03 after c02, but of the c02 voters who mark a second
-choice, 77% pick c01, and of the c03 voters who continue, 72% pick c01 too. Two blocs that agree
-only on the candidate neither wants, and nothing about the race is shared beyond that. The
+c01 5%. The single fitted ranking, c02 then c03 then c01, makes first marks about
+16% more likely than guessing does, but later ones 12% <em>less</em> likely. It predicts c03 after c02, but of the c02 voters who mark a second
+choice, 77% pick c01, and of the c03 voters who continue, 72% pick c01 too. Most voters stop after
+one mark (67% of c02's and 55% of c03's), so those second choices come from a minority of each side.
+These are two blocs of similar size, each with its own first choice, and the voters who continue
+usually pick c01 over the other bloc's candidate. The
 mixture finds exactly those two camps (55% and 45%, each with its own candidate at 0.93), and
-knowing the first mark is what makes the second predictable. House District 15 is the same
-pattern pushed further: consensus 0.006, camps 0.157. Debian's 2019 vote on init systems and its 2026 vote on LLM usage behave the
-same way; the project was not of one mind, and the mixture says so in a number. The extremes are
+knowing the first mark makes the second much easier to predict. House District 15 is the same
+pattern with even less consensus: consensus 0.006, camps 0.157. Debian's 2019 vote on init systems and its 2026 vote on LLM usage also have a larger camps gain (0.190 and 0.221) than consensus gain (0.063 and 0.065). The extremes are
 survey tables: <code>atsusaka_2024_alaska_rcv_survey</code>, where a single order is worth nothing
 and two orders are worth 1.35, and <code>corstange_2022_syria_factions_2015</code>, where the
-second class is worth thirteen times the first.</p>
+camps gain (1.72) is more than thirteen times the consensus gain (0.13).</p>
 
 <h2>One problem with the statistic</h2>
-<p>In October the within-elections rank correlation between candidate count and consensus gain
-was +0.17 and this section was a caution. With {e['n']} contests it is
-<span class="num">+{S['rho_items_cons_elec']:.2f}</span> (+{S['rho_items_cons_all']:.2f} across the
-whole corpus), and the medians by ballot length above are a staircase. Against a uniform baseline,
-learning that most of a long field is hopeless is enormously informative, and it has nothing to do
-with whether voters agree on an <em>order</em>. Easthampton's 20.5 is the statistic measuring how
-many write-in names a clerk transcribed. The Ballon d'Or's 2.7 is mostly that a hundred journalists
-were handed thirty names and all put the same five at the top.</p>
+<p>The consensus gain tends to be higher when there are more candidates, whether or not voters agree about
+them. Guessing at random among three names is right a third of the time; among thirty it is almost
+never right. So in a long field, a model that has learned only that most candidates get hardly any
+votes already beats guessing by a wide margin, and it has learned nothing about whether voters put
+the serious candidates in the same <em>order</em>.</p>
+<p>Figure 2 shows the result. Across the {e['n']} election contests, those with more candidates tend
+to have the higher gains (rank correlation <span class="num">+{S['rho_items_cons_elec']:.2f}</span>).
+Easthampton is the extreme case: its gain of {e['cons_max']:.1f} mostly reflects how many write-in
+names its file lists. The Ballon d'Or juries are a milder one: each juror marks only five or ten of
+the 25 to 30 names, and the marks pile up on a few of them.</p>
 </div>
 
 {items}
 
 <div class="col">
-<p>This does not sink the vignette, but as the family stands the consensus gain answers a compound
-question: how concentrated is the field, and how much do people agree beyond that. The first part
-now dominates. Two ways out, both cheap: baseline each next mark against the <em>marginal</em>
-popularity of the unmarked candidates rather than against a uniform draw, which removes the
-concentration term by construction; or split the gain by position, reporting the first mark
-(concentration) separately from the continuations (shared order). The second is the question-B
-machinery from the October pilot, already written. My preference is the first as the headline
-number and the split as the figure beneath it, and I would now make the change before writing the
-page rather than after. It is still your call; nothing in the statistic was changed for this run.</p>
+<p>So the consensus gain mixes two things: how far the votes concentrate on a few candidates, and how
+much voters agree about order beyond that. Scoring against how popular each
+candidate is overall, instead of against guessing, does not separate them: popularity is already most
+of what a single order contains, so almost nothing is left. Gains should therefore not be compared
+between contests with very different numbers of candidates.</p>
 
 <h2>The tables at the edges</h2>
 {tables}
 <p class="mono" style="color:var(--ink-3);font-size:.78rem">* fitted on a seeded 20,000-ballot sample.</p>
 
-<h2>What this draft does not yet settle</h2>
-<p>Four things, in rough order of how much they would change the page.</p>
-<p><strong>The baseline question above.</strong> Everything else is bookkeeping by comparison.</p>
-<p><strong>The camps number carries real noise.</strong> The mixture is fitted by EM from a
-random start, so it finds a different local optimum run to run. Two independent runs of the
-same code on Alaska HD10 gave 0.129 and 0.145, a 0.016 spread, the same order as the whole
-camps gain on the quieter tables, where the consensus gains agreed to better than 0.01. Either
-fit the mixture from several starts and keep the best training likelihood, or report only its
-sign and rough size. Camps differences below roughly 0.02 mean nothing until that is
-settled. {S['camps_neg']} tables have a negative camps gain, where the mixture lost on held-out
-ballots.</p>
-<p><strong>What a table is.</strong> {nsw['n']} of {S['n_fitted']} fitted tables are NSW districts
-and another {nyc['n'] + ak['n'] + mpls['n'] + sf['n'] + oak['n']} are New York, Alaska, Minneapolis,
-San Francisco and Oakland, so an unweighted summary is a summary of six electoral systems. That is
-better than one, and the camps contrast between New South Wales, Alaska and the US cities is only
-visible because of it, but the page should still say plainly that it is showing contests, not
-places. The {S['n_skipped']} two-candidate contests dropped here are also a fact about ranked-choice
-elections in practice: more than a fifth of the family's tables had nothing to rank.</p>
-<p><strong>Limitations are yours to write.</strong> The mechanical ones are listed here: the
-ballot cap, the weight of a few jurisdictions, the {S['n_skipped']} two-candidate contests dropped,
-write-in coding (Easthampton), and single-peakedness set aside entirely. The substantive ones, what
-a Plackett–Luce worth does and does not mean when voters are strategic, and whether a juror's
-ranking of acts is the same kind of object as a voter's ranking of candidates, are the ones a
-reader will want, and they should be in your words.</p>
+<h2>Limitations</h2>
+<p><strong>Unmarked candidates count as passed over.</strong> If a voter marks three of six candidates,
+we treat the other three as available and not chosen. The <code>PlackettLuce</code> R package instead
+treats them as if they had not been on the ballot. This choice matters more than any other on the page:
+fitted the package's way and scored as we do here, Burlington's consensus gain falls from 0.48 to 0.31,
+and in at least one New South Wales district it drops below zero, worse than guessing. Our reading is
+natural for a ballot paper, and less clear for a survey that asked only for a top few.</p>
+<p><strong>Small camps gains are noise.</strong> The two-camp fit starts from random values, and refits
+can land in different places: two runs on Alaska's House District 10 gave 0.129 and 0.145. Differences
+below about 0.02 should not be read. In {S['camps_neg']} tables the camps gain is negative, meaning two
+camps predicted unseen ballots worse than one order.</p>
+<p><strong>A few places dominate.</strong> Each point is one contest, and
+{nsw['n'] + nyc['n'] + ak['n'] + mpls['n'] + sf['n'] + oak['n']} of the {S['n_fitted']} come from just
+six places: {nsw['n']} are New South Wales districts, and the other
+{nyc['n'] + ak['n'] + mpls['n'] + sf['n'] + oak['n']} are from New York, Alaska, Minneapolis, San
+Francisco and Oakland. The overall medians mostly describe those places, not ranked-choice elections
+in general.</p>
+<p><strong>What was left out.</strong> {S['n_skipped']} tables have fewer than three named options. Marks
+for write-ins that the source does not name, and overvotes, are dropped. The {S['n_capped']} tables with
+more than 20,000 ballots are fitted on a random 20,000, and we have not checked how much that matters.</p>
 
 <footer>
 <p>Computed from <code>irw_rank:93f5</code> v2.1 (950 tables) and <code>irw_rank_2:byyj</code> v2.1
 (68 tables), {S['n_results']:,} tables and 99,224,348 rows, staged locally and row-count verified
-table by table against Redivis. Method and code reused unchanged from the 2026-10-15 pilot
-(Plackett–Luce, 5-fold cross-validation, ridge 0.01 on log-worths, reserved <code>(overvote)</code>
-and <code>(write-in)</code> marks dropped, first mark of a repeated candidate kept, gaps ignored);
-the 437 tables of the October run were not refitted, their results are reused as computed then.
-Driver, figures and this page in <code>vignettes/rankings_shared/</code> on the
-<code>rankings-shared-vignette</code> branch of datapages/irw. Candidate names are not stored
-anywhere in IRW; the items are alphabetical codes. Drafted by Claude for Ben, 2026-10-22; rerun
-2026-11-02.</p>
+table by table against Redivis. Plackett–Luce,
+5-fold cross-validation, ridge 0.01 on log-worths; reserved <code>(overvote)</code> and
+<code>(write-in)</code> marks dropped, first mark of a repeated candidate kept, gaps ignored. Fitted in
+two batches, 2026-10-22 and 2026-11-02, with the same code. Candidate names are not stored
+anywhere in IRW; the items are alphabetical codes. Analysis and text were drafted with Claude.</p>
 </footer>
 </div>
 </div>

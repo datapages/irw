@@ -12,7 +12,7 @@ BUILD.mkdir(exist_ok=True)
 
 FAMILY = {"irv": "election", "stv": "election", "sequential": "election",
           "condorcet": "debian", "jury": "jury", "survey": "survey"}
-PANELS = [("election", "Ranked-choice elections", "IRV and STV contests: New South Wales and 38 US jurisdictions"),
+PANELS = [("election", "Ranked-choice elections", "IRV and STV contests: New South Wales, 35 US jurisdictions and a few French experimental votes"),
           ("debian", "Debian developer votes", "Condorcet ballots on project resolutions"),
           ("jury", "Juries", "Eurovision: five jurors per country rank every act; Ballon d'Or: one journalist per country"),
           ("survey", "Survey rankings", "ranking questions put to respondents")]
@@ -182,13 +182,13 @@ def main():
             + f'</div><figcaption><strong>{html.escape(title)}</strong> '
               f'<span class="n">{n_fam} tables</span><br>{html.escape(sub)}'
               + ('' if not no_camps else
-                 f'<br><span class="n">{len(no_camps)} with under 150 ballots have no camps gain '
-                 f'and sit as triangles on the bottom rule at their consensus gain</span>')
+                 f'<br><span class="n">{len(no_camps)} with under 150 ballots, too few to fit two camps. '
+                 f'They are the triangles: placed at their consensus gain, with no camps gain to show (not a gain of zero)</span>')
               + '</figcaption></figure>')
     n_floor = sum(1 for r in with_camps if r["camps"] <= ylim[0])
     note = (f'<p class="fig-note">Both axes are logarithmic and clipped at the plotted range. '
             f'The dashed line is where the second order is worth as much as the first. '
-            f'Hollow triangles on the bottom rule are tables under the 150-ballot mixture gate, '
+            f'Hollow triangles on the bottom rule are tables with under 150 ballots, '
             f'placed at their consensus gain with no camps gain. '
             f'{n_floor} tables sit on the bottom rule, meaning a camps gain at or below '
             f'{ylim[0]:g} ({sum(1 for r in with_camps if r["camps"] < 0)} of them negative: the mixture lost on held-out ballots). '

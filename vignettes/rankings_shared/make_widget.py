@@ -89,6 +89,31 @@ def pct(x):
     return f"{100 * x:.1f}%"
 
 
+def rat(x):
+    return f"{x:.2f}" if x >= 0.1 else f"{x:.2g}"
+
+
+def derive(ratios, name, model, ref):
+    """Where the gain comes from, in words: product of the ratio column, its m-th root,
+    minus one. derive() in the page's script writes the same sentences."""
+    m = len(ratios)
+    prod = math.prod(ratios)
+    avg = prod ** (1 / m)
+    g = avg - 1
+    num = lambda t: f'<span class="num">{t}</span>'
+    if m == 1:
+        how = f"With one mark, the ratio is {num(f'{avg:.3f}')}."
+    else:
+        root = {2: "square root", 3: "cube root"}.get(m, f"{m}th root")
+        how = (f"Multiply the ratio column: {' &times; '.join(rat(x) for x in ratios)} = {num(rat(prod))}, "
+               f"so the whole ballot is {rat(prod)} times as likely under {model} as under {ref}. "
+               f"That covers {m} marks, so take the {root} to get the average ratio for one mark: "
+               f"{num(f'{avg:.3f}')}.")
+    way = "more" if g >= 0 else "less"
+    return (f"{how} Subtract 1 and that is the <strong>{name}</strong>, {num(f'{g:.3f}')}: each mark is "
+            f"on average {abs(100 * g):.1f}% {way} likely under {model} than under {ref}.")
+
+
 def render_rows(st):
     rows = []
     for i, s in enumerate(st, 1):
@@ -196,28 +221,20 @@ def main():
 
     html = f"""
 <section class="widget" id="plw">
-  <h3 class="w-head">The two numbers, in one ballot</h3>
-  <p class="w-intro">Everything on this page is one of two numbers. For the <em>consensus
-  gain</em> we fit one ranking of the candidates to all the ballots and ask how much better it
-  predicts each mark on a ballot than guessing at random would. For the <em>camps gain</em> we
-  instead let the voters come from two groups, each with its own fitted ranking, work out from a
-  ballot's earlier marks which group it probably belongs to, and ask how much better that
-  predicts the next mark than the single ranking did. Both are computed below for a ballot you
-  build, with the rankings fitted to Burlington 2006 &mdash; 9,784 ballots, six candidates,
-  stored as codes because IRW keeps no candidate names.</p>
+  <h3 class="w-head">One ballot, one order</h3>
+  <p class="w-intro">We start with one ranking of the candidates, shared by every voter.
+  Plackett&ndash;Luce gives each candidate one number, a <em>worth</em>. A voter picks their first
+  choice in proportion to worth, then picks again from whoever is left, in proportion to the same
+  worths. Nothing else: no position effects, no second thoughts. The <em>consensus gain</em> asks
+  how much better those worths predict each mark on a ballot than guessing at random would. It is
+  computed below for a ballot you build, with the worths fitted to the <a href="https://itemresponsewarehouse.org/tables/rcv_burlington_20060307_mayor/">Burlington 2006 mayoral ballots</a> &mdash; 9,784
+  ballots, six candidates, stored as codes because IRW keeps no candidate names.</p>
   <div class="w-tiles">
     <div class="w-tile"><div class="w-tile-k">Consensus gain</div>
       <div class="w-tile-v num" id="t-cons">{sm['gain']:.3f}</div>
-      <div class="w-tile-s">this ballot, under the worths at left</div>
+      <div class="w-tile-s">this ballot, the worths below against guessing</div>
       <div class="w-tile-s">Burlington 2006, held out: <span class="num">{TABLE_CONS:.3f}</span></div></div>
-    <div class="w-tile"><div class="w-tile-k">Camps gain</div>
-      <div class="w-tile-v num" id="t-camps">{mm['gain']:.3f}</div>
-      <div class="w-tile-s">this ballot, two camps against one order</div>
-      <div class="w-tile-s">Burlington 2006, held out: <span class="num">{TABLE_CAMPS:.3f}</span></div></div>
   </div>
-  <p class="w-intro">Plackett&ndash;Luce gives each candidate one number, a <em>worth</em>. A
-  voter picks their first choice in proportion to worth, then picks again from whoever is left,
-  in proportion to the same worths. Nothing else: no position effects, no second thoughts.</p>
   <div class="w-grid">
     <div class="w-panel">
       <h4>Worths</h4>
@@ -232,18 +249,24 @@ def main():
         <thead><tr><th>mark</th><th>pick</th><th>model</th><th>guessing</th><th>ratio</th></tr></thead>
         <tbody id="w-rows">{render_rows(st0)}</tbody>
       </table></div>
-      <p class="w-out" id="w-out">This ballot is <span class="num">{sm['ratio']:.1f}&times;</span>
-      as likely under the fitted worths as under guessing: a <strong>consensus gain</strong> of
-      <span class="num">{sm['gain']:.3f}</span> per mark.</p>
+      <p class="w-out" id="w-out">{derive([s['p'] / s['u'] for s in st0], "consensus gain", "these worths", "guessing")}</p>
     </div>
   </div>
 
   <div class="w-camps">
-    <h4>Two camps instead of one order</h4>
-    <p class="w-hint">The same ballots, fitted as a mixture of two Plackett&ndash;Luce orders. Camp A
-    puts c01 and c02 first; camp B puts c03 first. Before the first mark a ballot is 54% likely to be
-    from camp A; each mark updates that, and the next mark is predicted by the blend. The camps gain
-    scores the blend against the single order at left.</p>
+    <h3 class="w-head">The same ballot, two camps</h3>
+    <p class="w-intro">So far every voter has shared one set of worths. Now let the voters come from
+    two groups, each with its own. Fitted to the same ballots, camp A puts c01 and c02 first and camp
+    B puts c03 first. Before the first mark a ballot is 54% likely to be from camp A; each mark
+    updates that, and the next mark is predicted by the blend of the two. The <em>camps gain</em> asks
+    how much better the blend predicts each mark than the single order above did, at its fitted
+    worths wherever the sliders are. The comparison is now with that single order, not guessing, so this is what the second order adds to the first.</p>
+    <div class="w-tiles">
+      <div class="w-tile"><div class="w-tile-k">Camps gain</div>
+        <div class="w-tile-v num" id="t-camps">{mm['gain']:.3f}</div>
+        <div class="w-tile-s">this ballot, two camps against one order</div>
+        <div class="w-tile-s">Burlington 2006, held out: <span class="num">{TABLE_CAMPS:.3f}</span></div></div>
+    </div>
     <div class="w-grid">
       <div class="w-panel">{camp_bars}</div>
       <div class="w-panel">
@@ -251,13 +274,10 @@ def main():
           <thead><tr><th>mark</th><th>pick</th><th>Pr(camp A)</th><th>one order</th><th>two camps</th><th>ratio</th></tr></thead>
           <tbody id="m-rows">{render_mix_rows(ms0)}</tbody>
         </table></div>
-        <p class="w-out" id="m-out">Two camps make this ballot's marks on average
-        <span class="num">{100*(1+mm['gain']):.0f}%</span> as likely as one order does: a
-        <strong>camps gain</strong> of <span class="num">{mm['gain']:.3f}</span>. On the whole
-        table, held out, two camps add only {TABLE_CAMPS:.3f}. The camps disagree about one
-        candidate, c03, and agree about the other five, so once the first mark has revealed the
-        camp there is little left for the second ranking to predict; and the first mark itself earns
-        no credit, because before it the model can only use the blend of the two camps.</p>
+        <p class="w-out" id="m-out">{derive([m['p_mix'] / m['p_single'] for m in ms0], "camps gain", "two camps", "one order")} On the whole
+        table, held out, two camps add only {TABLE_CAMPS:.3f}.
+        The camps differ mainly over c03 and rank c01 just ahead of c02 in both, so one order already
+        describes most ballots fairly well.</p>
       </div>
     </div>
   </div>
@@ -300,15 +320,33 @@ def main():
   var PI = {json.dumps(PI)};
   var CAMPS = {json.dumps([dict(c) for c in CAMPS])};
   var $ = function (id) {{ return document.getElementById(id); }};
+  function rat(x) {{ return x >= 0.1 ? x.toFixed(2) : String(+x.toPrecision(2)); }}
+  function derive(ratios, name, model, ref) {{
+    var m = ratios.length, prod = ratios.reduce(function (a, b) {{ return a * b; }}, 1);
+    var avg = Math.pow(prod, 1 / m), g = avg - 1, how;
+    function num(t) {{ return "<span class='num'>" + t + "</span>"; }}
+    if (m === 1) {{
+      how = "With one mark, the ratio is " + num(avg.toFixed(3)) + ".";
+    }} else {{
+      var root = m === 2 ? "square root" : m === 3 ? "cube root" : m + "th root";
+      how = "Multiply the ratio column: " + ratios.map(rat).join(" &times; ") + " = " + num(rat(prod)) +
+        ", so the whole ballot is " + rat(prod) + " times as likely under " + model + " as under " + ref +
+        ". That covers " + m + " marks, so take the " + root + " to get the average ratio for one mark: " +
+        num(avg.toFixed(3)) + ".";
+    }}
+    return how + " Subtract 1 and that is the <strong>" + name + "</strong>, " + num(g.toFixed(3)) +
+      ": each mark is on average " + Math.abs(100 * g).toFixed(1) + "% " + (g >= 0 ? "more" : "less") +
+      " likely under " + model + " than under " + ref + ".";
+  }}
   function renderCamps(w) {{
-    var pool = KEYS.slice(), post = PI.slice(), rows = "", lr = 0;
+    var pool = KEYS.slice(), post = PI.slice(), rows = "", lr = 0, rs = [];
     ballot.forEach(function (pick, i) {{
       var tot = 0, totc = [0, 0];
       pool.forEach(function (k) {{ tot += w[k]; totc[0] += CAMPS[0][k]; totc[1] += CAMPS[1][k]; }});
       var ps = w[pick] / tot;
       var pc = [CAMPS[0][pick] / totc[0], CAMPS[1][pick] / totc[1]];
       var pm = post[0] * pc[0] + post[1] * pc[1];
-      lr += Math.log(pm / ps);
+      lr += Math.log(pm / ps); rs.push(pm / ps);
       rows += '<tr><td class="step">' + (i + 1) + '</td><td class="pick mono">' + pick +
         '</td><td>' + fmt(post[0]) + '</td><td>' + fmt(ps) + '</td><td>' + fmt(pm) +
         '</td><td class="rat">&times;' + (pm / ps).toFixed(2) + '</td></tr>';
@@ -322,12 +360,9 @@ def main():
     }} else {{
       var g = Math.exp(lr / ballot.length) - 1;
       $("t-camps").textContent = g.toFixed(3);
-      $("m-out").innerHTML = "Two camps make this ballot's marks on average <span class='num'>" +
-        (100 * (1 + g)).toFixed(0) + "%</span> as likely as one order does: a <strong>camps gain</strong> of " +
-        "<span class='num'>" + g.toFixed(3) + "</span>. On the whole table, held out, two camps add only " +
-        {TABLE_CAMPS:.3f}.toFixed(3) + ". The camps disagree about one candidate, c03, and agree about the other five, " +
-        "so once the first mark has revealed the camp there is little left for the second ranking to predict; " +
-        "and the first mark itself earns no credit, because before it the model can only use the blend of the two camps.";
+      $("m-out").innerHTML = derive(rs, "camps gain", "two camps", "one order") + " On the whole table, held out, two camps add only " +
+        {TABLE_CAMPS:.3f}.toFixed(3) + ". The camps differ mainly over c03 and rank c01 just ahead of c02 in both, " +
+        "so one order already describes most ballots fairly well.";
     }}
   }}
   function worths() {{
@@ -339,14 +374,14 @@ def main():
   function fmt(x) {{ return (100 * x).toFixed(1) + "%"; }}
   function ff(a, b) {{ return '<span class="ff">' + a + "&#8201;/&#8201;" + b + "</span>"; }}
   function render() {{
-    var w = worths(), rows = "", lr = 0, pool = KEYS.slice();
+    var w = worths(), rows = "", lr = 0, rs = [], pool = KEYS.slice();
     var mod = [], base = [], pm = 1, pu = 1;
     KEYS.forEach(function (k) {{ $("wv-" + k).textContent = w[k].toFixed(3); }});
     ballot.forEach(function (pick, i) {{
       var tot = 0;
       pool.forEach(function (k) {{ tot += w[k]; }});
       var p = w[pick] / tot, u = 1 / pool.length;
-      lr += Math.log(p / u);
+      lr += Math.log(p / u); rs.push(p / u);
       pm *= p; pu *= u;
       mod.push(ff(w[pick].toFixed(3), tot.toFixed(3)));
       base.push(ff("1", pool.length));
@@ -365,14 +400,12 @@ def main():
       $("t-cons").textContent = "\u2014";
     }} else {{
       $("t-cons").textContent = (Math.exp(lr / ballot.length) - 1).toFixed(3);
-      $("w-out").innerHTML = "This ballot is <span class='num'>" + Math.exp(lr).toFixed(1) +
-        "&times;</span> as likely under these worths as under guessing: a <strong>consensus gain</strong> of " +
-        "<span class='num'>" + (Math.exp(lr / ballot.length) - 1).toFixed(3) + "</span> per mark.";
+      $("w-out").innerHTML = derive(rs, "consensus gain", "these worths", "guessing");
       $("w-live").innerHTML = "Pr(this ballot) = " + mod.join(" &times; ") +
         " = <span class='num'>" + pm.toFixed(5) + "</span>, against " + base.join(" &times; ") +
         " = <span class='num'>" + pu.toFixed(5) + "</span> under guessing.";
     }}
-    renderCamps(w);
+    renderCamps(FIT);
   }}
   KEYS.forEach(function (k) {{
     $("w-" + k).addEventListener("input", render);
