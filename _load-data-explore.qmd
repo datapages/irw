@@ -136,7 +136,11 @@ ds_ref <- c(
   item_response_warehouse_5 = "item_response_warehouse_5:3ykx",
   item_response_warehouse_6 = "item_response_warehouse_6:fpe6",
   item_response_warehouse_7 = "item_response_warehouse_7:ej0d",
-  item_response_warehouse_8 = "item_response_warehouse_8:8b1m"
+  item_response_warehouse_8 = "item_response_warehouse_8:8b1m",
+  item_response_warehouse_9 = "item_response_warehouse_9:7e99",
+  item_response_warehouse_10 = "item_response_warehouse_10:0q2k",
+  item_response_warehouse_11 = "item_response_warehouse_11:dts6",
+  item_response_warehouse_12 = "item_response_warehouse_12:ac1e"
 )
 ## One listing of every shard, shared by the explorer (urls) and the lookup
 ## (table_ds_ref). The lookup used to live in _load-data.qmd, which listed all
@@ -152,9 +156,10 @@ urls <- listing |> select(table, url) |> mutate(url = str_remove(url, "\\?.*$"))
 ## The other families (datapages/irw#343). Each keeps its own `<prefix>_biblio`
 ## in irw_meta, with the same columns as `biblio`, and its tables live in their
 ## own Redivis datasets; `source` is the spelling the packages' `source =`
-## argument takes. Conjoint is split across two shards (ben-domingue/irw#2934);
-## a table listed in both gets the newest, as the packages resolve it. Mirrors
-## NONCORE / CONJ_SHARDS in landing/page_rules.R.
+## argument takes. Conjoint (ben-domingue/irw#2934) and rankings (irw#3024,
+## second shard 2026-11-01) are each split across two shards; a table listed in
+## both gets the newest, as the packages resolve it. Mirrors NONCORE /
+## FAMILY_SHARDS in landing/page_rules.R.
 ##
 ## `optional`: a family whose biblio may not be in irw_meta yet. Rankings
 ## (datapages/irw#355) was released on Redivis before its metadata reached
@@ -169,7 +174,11 @@ families <- tribble(
   "irw_simsyn",        "irw_simsyn:0btg",         "simsyn_biblio",  "sim",   FALSE,
   "irw_conjoint",      "irw_conjoint:5wjx",       "conj_biblio",    "conj",  FALSE,
   "irw_conjoint_2",    "irw_conjoint_2:142p",     NA,               "conj",  FALSE,
-  "irw_rank",          "irw_rank:93f5",           "rank_biblio",    "rank",  TRUE
+  "irw_rank",          "irw_rank:93f5",           "rank_biblio",    "rank",  TRUE,
+  "irw_rank_2",        "irw_rank_2:byyj",         NA,               "rank",  TRUE,
+  ## Covariance (cov_standard.qmd): published matrices. Optional like rankings:
+  ## irw_cov was released before cov_biblio reached irw_meta.
+  "irw_cov",           "irw_cov:4e2q",            "cov_biblio",     "cov",   TRUE
 )
 irw_meta_names <- map_chr(irw_meta$list_tables(), \(t) t$name)
 family_listing <- map2(families$dataset, families$ref, list_shard) |>
@@ -245,6 +254,18 @@ datasets_tagged <- metadata |> inner_join(tags) |> inner_join(urls) |> inner_joi
 
 ojs_define(datasets_tagged = datasets_tagged)
 ojs_define(datasets_all = datasets_all)
+
+# The PRE-filter denominator, so the explorer can name what it is not showing.
+#
+# Both frames above are already filtered: `datasets_all` drops anything without
+# a bibliography row or quantitative descriptors, and `datasets_tagged` drops
+# untagged tables on top of that. The explorer then reported "out of N total"
+# using whichever frame was active, so with the default toggle on it said
+# 6,473 where the corpus is 6,720 -- the 247 it had removed were invisible at
+# the moment of selection, which is the moment a user decides their sample is
+# complete. Caveat pages do not help here; the number has to be where the
+# choice is made.
+ojs_define(n_corpus = nrow(metadata_table))
 ojs_define(tags = tag_vals)
 ojs_define(vars = var_vals)
 ojs_define(color_vars = color_vars)

@@ -37,6 +37,18 @@ pages) source it, so the two cannot drift. The rules were settled by Ben on
   Covariates also show their value labels from `metadata/covariate_labels.csv`
   (irw#1775), in the source's own words; codes that all carry the withheld
   institution label are described, not listed.
+  It closes with **one line on respondent uniqueness** (irw#3273), from
+  `irw_meta.metadata`'s `k1_prop`: the share of the table's respondents alone in
+  their combination of the `cov_*` quasi-identifiers it publishes. It is a
+  statement, not a warning, and it ends on the IRW's position -- republish what
+  the source published, never finer -- with a link to `datastandard.md` for the
+  reasoning (irw#3232). Blank for the non-core families, whose metadata carries
+  no such column, blank for the core tables publishing no demographics, and
+  blank on any release of `irw_meta` predating the column, so the page is
+  correct before and after that release rather than needing them in step. The
+  arithmetic caveat ("on a sample this size") is printed only under 1,000
+  respondents, where the corpus shows uniqueness really is a sample-size effect;
+  on a table of thousands it would be the misleading half of the sentence.
 - **Withdrawn tables keep their URL as a tombstone.** The list is the data
   repo's withdrawal ledger, `itemtext/withdrawals.csv` in ben-domingue/irw, read at
   build time (whole-table rows, not `irw_text`), plus `withdrawn.tsv` here for
@@ -49,6 +61,13 @@ pages) source it, so the two cannot drift. The rules were settled by Ben on
   field for it yet), which gives it its page back. In CI an unreadable ledger stops the build. The
   build log warns about any table on the live sitemap that is about to lose its
   page with no tombstone.
+- **Retired tables get one too.** A table whose latest row in the data repo's
+  `metadata/table_changes.csv` begins "Retired" (split, superseded, rebuilt under
+  another name) and that has no page gets the same `noindex` tombstone, labelled
+  "Retired" when the ledger has no row for it. Every tombstone links the tables
+  in `replaced_by` (and a ledger rename) that have pages: a pointer, not a
+  reason. Recording the retirement with its `replaced_by` is all it takes; in CI
+  an unreadable `table_changes.csv` stops the build.
 
 ## Non-core sources
 

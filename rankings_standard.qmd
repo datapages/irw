@@ -2,9 +2,9 @@
 title: "The Rankings Data Standard"
 ---
 
-In a ranking, each respondent puts a fixed set of named options in order: a voter marks first, second and third choices on a ranked-choice ballot, a Eurovision juror ranks every song in a show, a survey asks which of five policies matters most and which least. The options are the same things for every respondent, each appears once per ranking, and the response is a **position**, not a score. These tables form the rankings [data family](overview.qmd#families) in the IRW (`source = "rank"`).
+In a ranking, each respondent puts a fixed set of named options in order: a voter marks first, second and third choices on a ranked-choice ballot, a Eurovision juror ranks every song in a show, a survey asks which of five policies matters most and which least. In most tables the options are the same things for every respondent; each appears once per ranking, and the response is a **position**, not a score. These tables form the rankings [data family](overview.qmd#families) in the IRW (`source = "rank"`).
 
-A table belongs here when each respondent orders a fixed set of options: ranked-choice ballots (instant-runoff, single transferable vote, sequential elections), jury rankings, rank-order lists such as school or job choices, and survey questions that ask for a ranking. Not here: a comparison between two fixed things ([competitions](comps_standard.qmd)), profiles assembled at random from attributes ([conjoint](conjoint_standard.qmd)), a single pick from a list (core or [nominal](nominal_standard.qmd)), and best-worst scaling, which follows the conjoint discrete-choice rules. A Q-sort, where positions are forced into a fixed shape with ties, is a cousin and is not in scope.
+A table belongs here when each respondent orders a fixed set of options: ranked-choice ballots (instant-runoff, single transferable vote, sequential elections), jury rankings, rank-order lists such as school or job choices, and survey questions that ask for a ranking. Objectively observed finishing orders also belong here: in a horse race, the race is the ranking and the horses are the options, though no person did the ordering. Not here: a comparison between two fixed things ([competitions](comps_standard.qmd)), profiles assembled at random from attributes ([conjoint](conjoint_standard.qmd)), a single pick from a list (core or [nominal](nominal_standard.qmd)), and best-worst scaling, which follows the conjoint discrete-choice rules. A Q-sort, where positions are forced into a fixed shape with ties, is a cousin and is not in scope.
 
 ## The data standard
 
@@ -18,15 +18,19 @@ One row per respondent × task × marked position. The core column names are kep
 | `resp` | required | The position marked, `1` = first choice, **as recorded**. |
 | `cov_<name>` | optional | Ballot- or respondent-level columns from the source, as text, repeated on every row of the ballot: `cov_precinct`, `cov_ballot_style`, `cov_jury_country`. |
 | `trial_<name>` | optional | Task-level details, if any (question order, survey arm). |
+| `entry_<name>` | optional | An attribute of one option **in one ranking**, which can differ from ranking to ranking: the jockey who rode a horse in that race, the weight it carried, its starting gate. Unlike `cov_`, it varies within a ranking; unlike the core family's `itemcov_`, it is not fixed for an item across the table. |
 
-Two rules decide what a user sees when pivoting a rankings table, and both are departures from what a person × item pivot assumes:
+Three rules decide what a user sees when pivoting a rankings table, and all three are departures from what a person × item pivot assumes:
 
 - **Skipped positions are gaps, not rows.** A ballot marked at positions 1 and 3 keeps `resp` 1 and 3; nothing is renumbered. A ballot with no marks has no rows at all, so the design record (below) keeps the number of ballots cast as well as the number with marks.
 - **Duplicate marks are kept as recorded.** A candidate marked at positions 1 and 2 gives two rows with the same `item` and different `resp`. Counting rules for duplicates differ by jurisdiction (most treat the later mark as a skip), so the table does not apply one. This is the one place a rankings table breaks the one-row-per-`id × item` habit, and it is why `irw_fetch()` / `irw.fetch()` with `dedup = TRUE` leaves these tables alone.
+- **Ties are kept as recorded.** Two named items at the same position within one `id × task` are a tie, and both rows stay. Some ballots allow equal ranks: the 33 Debian vote tables (`debian_*`), where equal ranks are part of how the vote is counted, and `ojwang_2020_sweetpotato_traits`, where respondents could give traits the same rank. A few French experimental ballots have a handful of ties. Tables number a tie in one of two ways. Debian keeps the voter's own numbers (1, 1, 2). The sweet potato source stores averaged mid-ranks, and each tied group is given its lowest position (1, 1, 3). So a gap after a tie does not mean the same thing in both.
 
-Within one `id × task`, positions are unique: an overvote (more than one candidate marked at the same position) is already one row, with `item = "(overvote)"`, since the source does not say which candidates were marked. `(write-in)` is a row with that item unless the source names the written-in candidate. Both reserved values are spelled the same in every table, like `(not shown)` in the conjoint family.
+An overvote (more than one candidate marked at the same position) is one row, with `item = "(overvote)"`, since the source does not say which candidates were marked. `(write-in)` is a row with that item unless the source names the written-in candidate. Both reserved values are spelled the same in every table, like `(not shown)` in the conjoint family.
 
-The packages apply the common counting rule on request. `irw_rank_compress()` in R and `irw.rank_compress()` in Python take each ranking in `resp` order, drop an item's later marks (the reserved values are never dropped: two write-in rows are usually two different people), and renumber `resp` 1..k so that the gaps close. `drop_repeats = FALSE` closes the gaps and keeps the repeats.
+The packages close the gaps on request. `irw_rank_compress()` in R and `irw.rank_compress()` in Python take each ranking in `resp` order, drop an item's later marks (the reserved values are never dropped: two write-in rows are usually two different people), and renumber `resp` 1..k so that the gaps close. `drop_repeats = FALSE` closes the gaps and keeps the repeats. A tie has no order to renumber by. In the releases after irw 1.4.0 (R) and 0.8.0 (Python), the helpers stop on a tie unless you pass `ties = "keep"`, which gives tied items one shared position (1, 1, 2). Earlier releases put tied items in input row order, so do not use them to compress a table with ties.
+
+This is a convenience, **not a jurisdiction's counting rule**. The helpers do not stop a ballot at an overvote, do not treat a second write-in mark as a duplicate ranking (Alaska does), and do not apply a limit on consecutive skips (in Alaska, two skipped rankings in a row exhaust a ballot). The rules each jurisdiction applies are recorded in [`counting_rules.csv`](https://github.com/ben-domingue/irw/blob/main/data/rankings/counting_rules.csv), and a recount has to apply them itself.
 
 ### Candidate codes
 
@@ -35,6 +39,7 @@ Candidate names are personal names in public records and are not stored anywhere
 ### Further rules
 
 - **One contest per table:** one option set, one electorate, one date. A survey with several ranking questions is one table, with `task` telling them apart.
+- **Races pool contests.** One race is far too few rankings for a table, so an observed-outcome table holds many contests run by one organiser under one regime, such as a track over several years. `id` is the race, `item` the entrant, and the field changes from race to race, so a model has to allow for options that appear in only some rankings (Plackett–Luce does). An entrant that started but has no finishing position (disqualified, did not finish) has no row, just as a skipped position has none; the design record counts them. The first such tables are `kra_busan_2019_2023` and `kra_jeju_2019_2023`, Korea Racing Authority races.
 - **At least 50 rankers** per table, rather than the core family's 100 respondents, because a ranker over three or more options contributes several positions ([ben-domingue/irw#3031](https://github.com/ben-domingue/irw/pull/3031)).
 - **Licence** as elsewhere in the IRW: CC0, CC BY, CC BY-SA or CC BY-NC. Public election records are public records in their own right; the deposit's licence is what the table carries.
 - **Table names:** election tables are `rcv_<jurisdiction>_<yyyymmdd>_<office>` (`rcv_burlington_20060307_mayor`); other rankings use the usual `author_year_topic` (`eurovision_2016_final`).
@@ -48,7 +53,7 @@ The tables share one layout but not one meaning: how many positions a ballot off
 | field | |
 |---|---|
 | `n_respondents`, `n_rows`, `n_tasks`, `n_items`, `max_resp`, `n_duplicate_marks` | computed from the table: rankers, marked positions, rankings per respondent, distinct options (reserved values included), the highest position marked, and rows beyond the first per `id × task × item` |
-| `method` | `irv` (single winner), `stv` (proportional, multi-winner), `sequential` (multi-winner by repeated IRV), `jury`, `survey`, `rank_order_list`, or `unknown` |
+| `method` | `irv` (single winner), `stv` (proportional, multi-winner), `sequential` (multi-winner by repeated IRV), `jury`, `survey`, `rank_order_list`, `race` (an observed finishing order), or `unknown` |
 | `seats` | winners to be chosen; `na` for a ranking that is not an election |
 | `n_positions`, `n_candidates` | positions offered on the ballot and distinct candidate codes |
 | `n_ballots_cast`, `n_ballots_with_marks` | rows in the source file, and ballots with at least one row (the table's number of ids) |
@@ -60,7 +65,7 @@ When no source states a fact the value is `unknown`, never a guess. One conseque
 
 ## Accessing the rankings data
 
-The rankings data are in the Redivis dataset [`irw_rank`](https://stanford.redivis.com/datasets/93f5-2tsx5983r) and can be accessed from both the R and Python `irw` packages. Tables can be listed, fetched, described and cited in both; `source = "rank"` selects the family.
+The rankings data are in two Redivis datasets, [`irw_rank`](https://stanford.redivis.com/datasets/93f5-2tsx5983r) and, since November 2026, [`irw_rank_2`](https://stanford.redivis.com/datasets/byyj-4jvk63ant) (Redivis caps a dataset at 1,000 tables; a table lives in one shard and the packages search both), and can be accessed from both the R and Python `irw` packages. Tables can be listed, fetched, described and cited in both; `source = "rank"` selects the family.
 
 ::: panel-tabset
 ## R
@@ -80,7 +85,7 @@ head(df)
 meta <- irw_metadata(source = "rank")
 meta[meta$method == "irv", c("table", "n_candidates", "n_positions", "n_ballots_with_marks")]
 
-# Apply the common counting rule: drop repeated marks, close the gaps
+# Drop repeated marks and close the gaps (not a counting rule; see above)
 b <- irw_rank_compress(irw_fetch("rcv_burlington_20060307_mayor", source = "rank"))
 table(b$item[b$resp == 1])   # first choices
 
@@ -107,7 +112,7 @@ df.head()
 meta = irw.metadata(source="rank")
 meta.loc[meta.method == "irv", ["table", "n_candidates", "n_positions", "n_ballots_with_marks"]]
 
-# Apply the common counting rule: drop repeated marks, close the gaps
+# Drop repeated marks and close the gaps (not a counting rule; see above)
 b = irw.rank_compress(irw.fetch("rcv_burlington_20060307_mayor", source="rank"))
 b.loc[b.resp == 1, "item"].value_counts()   # first choices
 
@@ -131,6 +136,20 @@ ballots <- split(d$item, d$id)               # each ballot's options, first choi
 R <- PlackettLuce::as.rankings(ballots, input = "orderings")
 fit <- PlackettLuce::PlackettLuce(R)
 coef(fit, log = FALSE)                       # worth of each candidate code
+```
+
+`PlackettLuce` reads a partial ballot as a ranking of the listed candidates only, so a ballot with a single mark carries no information and drops out. That is about half of the US instant-runoff ballots in these tables. To read the listed candidates as ranked above all the others (a top-k reading), write the likelihood with every eligible option in the denominator instead.
+
+A table with ties should not be compressed into orderings. `PlackettLuce` fits ties directly from a ballot × option matrix of positions:
+
+```{r}
+#| eval: false
+#| echo: true
+d <- irw_fetch("debian_2021_gr_fsf_statement", source = "rank")
+X <- with(d, tapply(resp, list(id, item), min))   # ballot x option, tied options share a value
+X[is.na(X)] <- 0                                   # 0 = not ranked (Debian counts these as tied last)
+fit <- PlackettLuce::PlackettLuce(PlackettLuce::as.rankings(X, input = "rankings"))
+coef(fit)                                          # worths, plus one parameter per size of tie
 ```
 
 The same steps in Python give a list of lists for `choix` or a hand-written likelihood: `d.sort_values(["id", "resp"]).groupby("id")["item"].agg(list)`.

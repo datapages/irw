@@ -24,6 +24,11 @@
 #   a name reused in another shard keeps its page. A table rebuilt and re-released
 #   after its withdrawal is listed in landing/reinstated.tsv until the ledger can
 #   record that itself.
+# - A retired table (metadata/table_changes.csv: split, superseded or rebuilt
+#   under another name) that has no page gets the same tombstone. One the ledger
+#   lacks says "Retired" rather than "Withdrawn", and either kind links the
+#   tables that replaced it, where they have pages: a pointer, not a reason
+#   (2026-11-26).
 
 # Shard name -> Redivis scoped reference. Mirrors the map in _load-data-explore.qmd;
 # authoritative source is IRW_CORE_DATASETS in ben-domingue/irw metadata/redivis_config.R.
@@ -35,7 +40,11 @@ SHARD_REF <- c(
   item_response_warehouse_5 = "item_response_warehouse_5:3ykx",
   item_response_warehouse_6 = "item_response_warehouse_6:fpe6",
   item_response_warehouse_7 = "item_response_warehouse_7:ej0d",
-  item_response_warehouse_8 = "item_response_warehouse_8:8b1m"
+  item_response_warehouse_8 = "item_response_warehouse_8:8b1m",
+  item_response_warehouse_9 = "item_response_warehouse_9:7e99",
+  item_response_warehouse_10 = "item_response_warehouse_10:0q2k",
+  item_response_warehouse_11 = "item_response_warehouse_11:dts6",
+  item_response_warehouse_12 = "item_response_warehouse_12:ac1e"
 )
 
 # The non-core sources get pages too (ben-domingue/irw#2453, decided 2026-09-26).
@@ -53,21 +62,32 @@ SHARD_REF <- c(
 # before rank_metadata reached irw_meta (pipeline stage 18, irw#3029), so the
 # emitter skips the family, with a message, while the table is absent instead
 # of failing the publish. The other families' tables are required.
+# Covariance (irw_cov, cov_standard.qmd, datapages/irw#438) holds published
+# matrices, not responses: one row per cell of the lower triangle. Its
+# cov_metadata is one row per table x sample, so the emitter collapses it to
+# one row per table and keeps the per-sample rows for the page. Optional for
+# the same reason as rankings: irw_cov was released before cov_biblio reached
+# irw_meta, and its pages appear once it does.
 NONCORE <- data.frame(
-  dataset  = c("irw_simsyn",      "irw_competitions",      "irw_nominal",      "irw_conjoint",      "irw_rank"),
-  ref      = c("irw_simsyn:0btg", "irw_competitions:cmd7", "irw_nominal:614n", "irw_conjoint:5wjx", "irw_rank:93f5"),
-  prefix   = c("simsyn",          "comps",                 "nominal",          "conj",              "rank"),
-  source   = c("sim",             "comp",                  "nom",              "conj",              "rank"),
-  optional = c(FALSE,             FALSE,                   FALSE,              FALSE,               TRUE),
+  dataset  = c("irw_simsyn",      "irw_competitions",      "irw_nominal",      "irw_conjoint",      "irw_rank",      "irw_cov"),
+  ref      = c("irw_simsyn:0btg", "irw_competitions:cmd7", "irw_nominal:614n", "irw_conjoint:5wjx", "irw_rank:93f5", "irw_cov:4e2q"),
+  prefix   = c("simsyn",          "comps",                 "nominal",          "conj",              "rank",          "cov"),
+  source   = c("sim",             "comp",                  "nom",              "conj",              "rank",          "cov"),
+  optional = c(FALSE,             FALSE,                   FALSE,              FALSE,               TRUE,            TRUE),
   stringsAsFactors = FALSE)
-# Conjoint is split across shards, because Redivis caps a dataset at 1,000
-# tables (ben-domingue/irw#2934; new tables go to the newest shard). irw_meta's
-# conj_metadata has one row per table and no shard column, so the emitter gives
-# each conj table the newest shard that lists it -- the packages resolve a name
-# the same way. NONCORE keeps only the first shard, so conj_metadata is read once.
+# Conjoint and rankings are split across shards, because Redivis caps a dataset
+# at 1,000 tables (ben-domingue/irw#2934 and #3024; new tables go to the newest
+# shard, irw_rank_2 since 2026-11-01). irw_meta's conj_metadata and rank_metadata
+# have one row per table and no shard column, so the emitter gives each such
+# table the newest shard of its family that lists it -- the packages resolve a
+# name the same way. NONCORE keeps only the first shard of each, so each
+# family's metadata is read once. Keyed by the packages' `source` value.
 CONJ_SHARDS <- c(irw_conjoint = "irw_conjoint:5wjx", irw_conjoint_2 = "irw_conjoint_2:142p")
+RANK_SHARDS <- c(irw_rank = "irw_rank:93f5", irw_rank_2 = "irw_rank_2:byyj")
+FAMILY_SHARDS <- list(conj = CONJ_SHARDS, rank = RANK_SHARDS)
+FAMILY_SHARD_REFS <- unlist(unname(FAMILY_SHARDS))
 PAGE_REF <- c(SHARD_REF, setNames(NONCORE$ref, NONCORE$dataset),
-              CONJ_SHARDS[setdiff(names(CONJ_SHARDS), NONCORE$dataset)])
+              FAMILY_SHARD_REFS[setdiff(names(FAMILY_SHARD_REFS), NONCORE$dataset)])
 
 # The dictionary Sheets are hand-edited, so "missing" arrives in several spellings:
 # a real NA, an empty cell, or the literal text "NA" / "N/A" / "NULL". All of them
@@ -161,6 +181,63 @@ withdrawn_tbl <- function() {
   w <- rbind(ledger, local)
   w <- w[!duplicated(paste(tolower(w$table), w$dataset)), , drop = FALSE]
   w[order(tolower(w$table)), , drop = FALSE]
+}
+
+# Retired tables, from the data repo's metadata/table_changes.csv: a table whose
+# latest row there begins "Retired" (a later "Restored" row undoes it). Many are
+# also in the withdrawal ledger; ~30 (mostly conj, rank and sports tables split or
+# superseded) were not, so their URLs 404ed once the table left Redivis (Search
+# Console, 2026-11-26). One row per table: the date of that retirement and its
+# successors from `replaced_by` (one per row, or "; "-separated), as
+# "a; b; c", sorted. Read, not forked, for the same reason as the ledger.
+TABLE_CHANGES_URL <- paste0("https://raw.githubusercontent.com/ben-domingue/irw/main/",
+                            "metadata/table_changes.csv")
+.retired_cache <- NULL
+retired_tbl <- function() {
+  if (!is.null(.retired_cache)) return(.retired_cache)
+  out <- data.frame(table = character(0), date = character(0), successors = character(0),
+                    stringsAsFactors = FALSE)
+  tc <- tryCatch({
+    con <- url(TABLE_CHANGES_URL)
+    on.exit(try(close(con), silent = TRUE), add = TRUE)
+    utils::read.csv(con, colClasses = "character", na.strings = character(0),
+                    encoding = "UTF-8", check.names = FALSE)
+  }, error = function(e) {
+    # As with the ledger: in CI a missing file would 404 every retired table's URL.
+    if (nzchar(Sys.getenv("CI")))
+      stop("[landing] table_changes.csv unreadable (", conditionMessage(e), "); ",
+           "refusing to publish without the retired-table pages it gives.", call. = FALSE)
+    message("[landing] table_changes.csv unreadable (", conditionMessage(e),
+            "); no retired-table pages (local preview only)")
+    NULL
+  })
+  if (!is.null(tc) && nrow(tc)) {
+    names(tc) <- sub("^﻿", "", names(tc))
+    tc[] <- lapply(tc, trimws)
+    tc <- tc[nzchar(tc$table), , drop = FALSE]
+    key <- tolower(tc$table)
+    ver <- suppressWarnings(as.numeric(tc$irw_version))
+    ver[is.na(ver)] <- -Inf
+    # Latest row per table: highest irw_version, file order breaking ties.
+    o <- order(key, ver, seq_along(key))
+    last <- tc[o, , drop = FALSE][!duplicated(key[o], fromLast = TRUE), , drop = FALSE]
+    last <- last[grepl("^Retired", last$change), , drop = FALSE]
+    if (nrow(last)) {
+      succ <- vapply(seq_len(nrow(last)), function(i) {
+        k <- tolower(last$table[i])
+        same <- tc[key == k & grepl("^Retired", tc$change) &
+                   tc$irw_version == last$irw_version[i], , drop = FALSE]
+        s <- trimws(unlist(strsplit(same$replaced_by, ";", fixed = TRUE)))
+        s <- unique(s[nzchar(s)])
+        paste(s[order(tolower(s))], collapse = "; ")
+      }, character(1))
+      out <- data.frame(table = last$table, date = substr(last$date, 1, 10),
+                        successors = succ, stringsAsFactors = FALSE)
+      out <- out[order(tolower(out$table)), , drop = FALSE]
+    }
+  }
+  assign(".retired_cache", out, envir = globalenv())
+  out
 }
 
 # TRUE where table `tb` in dataset `ds` is withdrawn. A ledger dataset ending in
