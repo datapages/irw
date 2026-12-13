@@ -69,6 +69,19 @@ pages) source it, so the two cannot drift. The rules were settled by Ben on
   reason. Recording the retirement with its `replaced_by` is all it takes; in CI
   an unreadable `table_changes.csv` stops the build.
 
+## Licence and source in the JSON-LD
+
+`license` is the licence's URL when the dictionary's string names one licence and
+version (`licence_url()`), and otherwise a `CreativeWork` carrying the name and any
+recorded terms: "Custom", "Permission via Email", and licences recorded without a
+version, whose version is not guessed. The Croissant file uses the same URL, and keeps
+the plain string where there is none. A new licence string needs a line in
+`licence_url()` only if it has a page of its own; without one it still publishes by name.
+
+`isBasedOn` is the dictionary's data URL, for every source: the original deposit, or the
+generating script for a simulated table. It is left out when the cell holds no web
+address (datapages/irw#482).
+
 ## Non-core sources
 
 Tables in `irw_simsyn`, `irw_competitions`, `irw_nominal` and `irw_conjoint` get
@@ -79,7 +92,7 @@ unique across all sources, which is why the 66 nominal tables were renamed to
 no `variables` column. The same licence, known-issue and tombstone rules apply.
 
 - **Simulated** (`sim`): a "Simulated data" notice, the source URL labelled as the
-  generating script and used as schema.org `isBasedOn`, and any `cov_true_*`
+  generating script, and any `cov_true_*`
   columns named as true generating values.
 - **Competitions** (`comp`): sized as comparisons among agents; the Croissant
   record set is `agent_a`, `agent_b`, `winner` instead of `id`, `item`, `resp`.
