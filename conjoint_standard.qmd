@@ -8,20 +8,30 @@ A table belongs here when respondents evaluate profiles whose attributes were ra
 
 ## The data standard
 
-One row per respondent × task × profile.
+One row per respondent × task × profile. A conjoint experiment has three levels of record, and the prefix of a column says which level it belongs to:
+
+| level | one row per | identified by | columns |
+|---|---|---|---|
+| respondent | person | `id` | `cov_` |
+| task | choice task | `id`, `task` | `trial_` |
+| profile | profile shown | `id`, `task`, `profile` | `attr_`, `attrpos_`, `choice`, `rating` |
+
+The three levels are stored in one table, so facts about a respondent or a task are repeated on every profile row: a `cov_` column has one value per respondent, and a `trial_` column one value per task. A summary of a covariate taken straight from the table therefore counts each respondent once per row. [Take one row per respondent first](#one-level-at-a-time).
 
 | column | | meaning |
 |---|---|---|
 | `id` | required | Respondent identifier. Never a platform worker ID or anything else that identifies a person. |
 | `task` | required | Task index within respondent, in the order shown. |
 | `profile` | required | Position within the task (1 = left or first). Single-profile designs use `profile = 1` throughout. |
-| `choice` | outcome | 1 if this profile was chosen in the task, else 0. |
+| `choice` | outcome | 1 if this profile was chosen in the task, 0 if not, missing if the task was not answered. |
 | `rating` | outcome | A numeric judgement of this profile, stored as in the source, without rescaling or reversal. |
 | `choice_<name>`, `rating_<name>` | outcome | Further questions asked about the same tasks, for example which candidate a respondent would vote for and which would most reduce corruption. |
 | `attr_<name>` | required, ≥ 2 | The level of each attribute as respondents saw it, stored as text rather than a numeric code. An attribute the design left off a profile is the text `(not shown)`, never a blank cell. |
 | `attrpos_<name>` | optional | Row position of the attribute in the profile, when attribute order was randomized. |
 | `cov_<name>` | optional | Respondent covariates, as in the [core standard](standard.qmd). A survey weight is `cov_survey_weight`. |
 | `trial_<name>` | optional | Other task-level details, such as an experiment arm or a framing condition. `trial_repeat_of` marks a task that repeats an earlier one (often the first task shown again at the end, to measure reliability) with the number of the task it repeats. |
+| `trial_optout` | with an opt-out | 1 if the respondent took the opt-out, 0 if they chose a profile, missing if they did not answer. The flag for `choice_<name>` is `trial_optout_<name>`. |
+| `trial_answered` | optional | 1 if any outcome of the task was answered, else 0. |
 
 Choice or rating:
 
@@ -46,8 +56,9 @@ Codes are turned into text only from the study's own codebook. A covariate whose
 
 Further rules:
 
-- A forced choice has exactly one chosen profile per task. In a design that offered "neither", an opt-out task has `choice = 0` on every profile.
-- Rows with no outcome are left out. A row with a choice but a missing rating is kept.
+- A forced choice has exactly one chosen profile per answered task.
+- In a design with an opt-out, a task where the respondent took it has `choice = 0` on every profile and `trial_optout = 1`. An opt-out is any offered answer that picks no profile, such as "neither", the status quo or "don't know". Some tables have no flag because their source does not state the opt-out clearly; their processing notes say how to read a task with no chosen profile. Single-profile accept/reject designs need no flag, since rejecting the profile is the opt-out.
+- A task that was shown but not answered keeps its rows and attributes, with the outcomes missing, so that break-off and non-response can be studied. This rule dates from December 2026. Tables built earlier left unanswered tasks out, and change only when they are rebuilt.
 - `(not shown)` is the one reserved attribute value. It is used when a design hides some attributes, shows a subset in some arms, or leaves a clause out, and it reads the same in every table and language. Levels respondents actually saw keep their own text, even when they describe an absence, such as "None". A blank attribute cell never appears.
 - One table holds one experiment: one attribute set and one design. Several questions about the same tasks stay in the same table. Country samples are kept together when the original authors analysed them together and the attribute text is shared, with the country in `cov_country`. Otherwise each sample is its own table.
 - Derived variables, such as dummy codings of attributes or "co-partisan" flags, are dropped, since they can be rebuilt from the attributes.
@@ -72,6 +83,28 @@ A few things are left to the user. Attribute levels are text even when they are 
 ## Getting back to `id`, `item`, `resp`
 
 Any conjoint table converts mechanically to the core layout. Each outcome becomes an `item` named after its question (`choice`, `rating`, ...), its value becomes `resp`, and task, profile and attributes become `trial_` columns. `irw_conj_long()` in R and `irw.conj_long()` in Python do this, so tools written for the core layout can be used, for example an explanatory item response model of the outcome on the attributes. The long view does not keep which profiles shared a task, so analyses of choice between profiles work from the conjoint layout. The reverse is not possible, which is why the conjoint layout is the stored form.
+
+## One level at a time
+
+`irw_conj_respondents()`, `irw_conj_tasks()` and `irw_conj_profiles()` in R, and `irw.conj_respondents()`, `irw.conj_tasks()` and `irw.conj_profiles()` in Python, return the three levels as separate tables. The first has one row per respondent. The second has one row per task, and adds the number of profiles, whether the task was answered, which profile was chosen and whether the respondent took the opt-out. Joining the three on `id` and on `id` and `task` gives back the stored table. These functions are new: they come with the first releases after irw 1.5.0 in R and 0.8.0 in Python. Until then, the same table of respondents is one line in either language:
+
+::: panel-tabset
+## R
+```{r}
+#| eval: false
+#| echo: true
+respondents <- unique(df[, c("id", grep("^cov_", names(df), value = TRUE))])
+```
+
+## Python
+
+```{python}
+#| eval: false
+#| echo: true
+#| python.reticulate: false
+respondents = df[["id"] + [c for c in df if c.startswith("cov_")]].drop_duplicates()
+```
+:::
 
 ## Accessing the conjoint data
 
