@@ -1,7 +1,9 @@
+> Superseded: this records the October and November draft runs. The page uses `compute_final.py`; see `README.md`.
+
 # Rankings-family vignette, draft run (2026-10-22)
 
 Question A from the 10-15 pilot — *how much of a ranking is shared* — run over the whole live
-family. Draft artifact for Ben: <https://claude.ai/artifact/K8GGhagA2QZkUoNYXDiAR6>
+family.
 
 The vignette itself is still held on the "≥20 jurisdictions" clause of datapages/irw#357. This
 is a read-and-react draft, not the site page; no branch, no PR, nothing in `src/` touched.

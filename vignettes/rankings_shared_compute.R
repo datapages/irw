@@ -50,7 +50,7 @@ saveRDS(list(
   facts = fromJSON(file.path(src, "facts.json")),
   pilot = FALSE,
   data_date = as.Date("2026-11-02"),     # irw_rank v2.1 + irw_rank_2 v2.1, as staged
-  date_run = as.Date(file.mtime(file.path(src, "results_final.json"))),
+  date_run = as.Date(file.mtime(file.path(src, "results_final.json")), tz = "America/Los_Angeles"),
   session = sessionInfo()
 ), file.path(dir, "rankings_shared_data", "rankings_shared_results.rds"))
 cat(nrow(summary), "tables written\n")
