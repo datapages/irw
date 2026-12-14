@@ -81,6 +81,19 @@ candidate_tables <- md %>%
   ) %>%
   pull(table)
 
+# Keep to the tables whose columns were inspected by hand for this page. The
+# corpus has grown since that search, and a later keyword match has had no
+# such review, so it should not enter the page's candidate table on its own.
+reviewed_tables <- c(
+  "alcoholstroop_jones2024", "imps2025_hf",
+  "mexico_2024_q1safety_conflicts", "mexico_2025_q3safety_conflicts",
+  "mexico_2024_q4safety_conflicts", "mexico_2024_q2safety_conflicts",
+  "mexico_2024_q3safety_conflicts", "mexico_2025_q1safety_conflicts",
+  "mexico_2025_q4safety_conflicts", "mexico_2025_q2safety_conflicts"
+)
+# The three enkavi_2019_* tables are added to the summary separately below.
+candidate_tables <- intersect(candidate_tables, reviewed_tables)
+
 message("Keyword screen matched ", length(candidate_tables), " tables: ",
         paste(candidate_tables, collapse = ", "))
 
@@ -144,11 +157,8 @@ print(step0_summary, width = Inf)
 # above plus direct inspection of each table's condition-coding scheme
 # (documented in the prep_* functions below):
 #
-#   imps2025_hf (Hearts & Flowers, imps2025 datathon data) -- KEPT, as two
-#     variants: "blocked" (hearts test vs. flowers test blocks) and "mixed"
-#     (item-level heart/flower trials within the mixed test block). `block`
-#     has 3 levels (hearts/flowers/mixed test), not 2 -- the mixed block is
-#     used as a second, trial-intermixed contrast rather than discarded.
+#   imps2025_hf (Hearts & Flowers, imps2025 datathon data) -- KEPT, hearts
+#     test block vs. flowers test block (the only two blocks in the table).
 #     Has a genuine `time` wave variable -> supports test-retest.
 #
 #   alcoholstroop_jones2024 (addiction/attentional-bias Stroop) -- KEPT.
@@ -369,18 +379,6 @@ prep_hf_blocked <- function(df) {
     )
 }
 
-prep_hf_mixed <- function(df) {
-  df %>%
-    filter(block == "mixed test") %>%
-    transmute(
-      id = as.character(id),
-      condition = factor(ifelse(stim_shape == "heart", "congruent", "incongruent"),
-                          levels = c("congruent", "incongruent")),
-      rt = rt, correct = as.integer(resp), rt_eligible = as.integer(resp),
-      wave = time
-    )
-}
-
 prep_alcoholstroop <- function(df) {
   df %>%
     mutate(rt = as.numeric(rt)) %>%
@@ -442,8 +440,7 @@ prep_enkavi_flanker <- function(df) {
 
 hf_wave_order <- c(
   "2021-2022 Fall" = 1, "2021-2022 Spring" = 2,
-  "2022-2023 Fall" = 3, "2022-2023 Spring" = 4,
-  "PLUS Fall" = 10, "PLUS Spring" = 11
+  "2022-2023 Fall" = 3, "2022-2023 Spring" = 4
 )
 
 enkavi_wave_order <- c("1" = 1, "2" = 2)
@@ -452,12 +449,8 @@ enkavi_wave_pairs  <- list(c("1", "2"))
 specs <- list(
   list(key = "imps2025_hf_blocked", table = "imps2025_hf", task_type = "congruency",
        prep_fn = prep_hf_blocked, wave_order = hf_wave_order,
-       wave_pairs = list(c("PLUS Fall", "PLUS Spring"), c("2021-2022 Fall", "2021-2022 Spring")),
+       wave_pairs = list(c("2021-2022 Fall", "2021-2022 Spring")),
        notes = "Hearts & Flowers (imps2025 datathon): hearts test block = congruent (respond same side), flowers test block = incongruent (respond opposite side)."),
-  list(key = "imps2025_hf_mixed", table = "imps2025_hf", task_type = "congruency",
-       prep_fn = prep_hf_mixed, wave_order = hf_wave_order,
-       wave_pairs = list(c("PLUS Fall", "PLUS Spring"), c("2021-2022 Fall", "2021-2022 Spring")),
-       notes = "Hearts & Flowers mixed test block: trial-intermixed congruent/incongruent contrast (heart vs. flower stimulus within the same block), unlike the blocked design above."),
   list(key = "alcoholstroop_jones2024", table = "alcoholstroop_jones2024", task_type = "attentional-bias",
        prep_fn = prep_alcoholstroop, wave_order = NULL, wave_pairs = NULL,
        notes = "Addiction/attentional-bias Stroop: neutral word (congruent analogue) vs. alcohol-related word (incongruent analogue). Not a classic color-word conflict task, but structurally identical: per-trial rt + accuracy in two conditions. No wave variable -- split-half only."),
