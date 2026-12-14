@@ -70,6 +70,10 @@ n_pub_tables_all <- n_distinct(pub_all$table)
 n_pub_tables     <- n_distinct(pub$table)
 n_pub_matrices   <- n_distinct(pub$matrix)
 n_pub_cells      <- nrow(pub)
+# what irw_cov records about each kept matrix's estimator
+pub_mt       <- cov_meta[cov_meta$table %in% unique(pub$table), ]
+n_mt         <- nrow(pub_mt)
+n_mt_unknown <- sum(pub_mt$matrix_type == "unknown", na.rm = TRUE)
 
 pub_table <- pub |>
   group_by(table) |>
@@ -292,11 +296,15 @@ The dashed lines are Gignac and Szodorai's guidelines (.10, .20, .30).
 
 ## The short answer
 
-A typical correlation is larger than the benchmarks suggest, and how much larger depends on what is being correlated. Between the scales that authors print in published matrices, the median |r| is **`r f2(q_pub_tab[2])`**. Between items within one core table, computed the same way (Pearson), it is **`r f2(q_core_pear[2])`**. Both sit well above the .19 that is usually quoted as "typical" for individual-differences research. How much more strongly items correlate than published scales depends on what counts as one unit on the core side. Many core sources are split into one table per subscale, and short subscales have high inter-item correlations. Counting each source once instead of each table brings the item median down to `r f2(q_core_src_pear[2])`, `r if (abs(q_core_src_pear[2] - q_pub_tab[2]) < .02) "level with the published median" else if (q_core_src_pear[2] > q_pub_tab[2]) "still above the published median" else "below the published median"`. Polychoric and tetrachoric correlations, which estimate the correlation between the latent variables behind the items, put the per-table item median higher still, at `r f2(q_core_tab[2])`. The rest of the page explains where these numbers come from and how the two sides compare.
+A typical correlation in IRW is larger than the benchmarks most often quoted. That is what one should expect once it is clear what those benchmarks are correlations of, and how much larger depends on what is being correlated. Between the scales that authors print in published matrices, the median |r| is **`r f2(q_pub_tab[2])`**. Between items within one core table, computed the same way (Pearson), it is **`r f2(q_core_pear[2])`**. Both sit well above the .19 that is usually quoted as "typical" for individual-differences research. How much more strongly items correlate than published scales depends on what counts as one unit on the core side. Many core sources are split into one table per subscale, and short subscales have high inter-item correlations. Counting each source once instead of each table brings the item median down to `r f2(q_core_src_pear[2])`, `r if (abs(q_core_src_pear[2] - q_pub_tab[2]) < .02) "level with the published median" else if (q_core_src_pear[2] > q_pub_tab[2]) "still above the published median" else "below the published median"`. Polychoric and tetrachoric correlations, which estimate the correlation between the latent variables behind the items, put the per-table item median higher still, at `r f2(q_core_tab[2])`. The rest of the page explains where these numbers come from and how the two sides compare.
 
 ## Where the benchmarks come from
 
 The benchmarks most often cited are those of @gignac2016. From 708 correlations drawn out of meta-analyses, the 25th, 50th and 75th percentiles were .11, .19 and .29, and they suggested reading .10, .20 and .30 as small, typical and relatively large. @bosco2015 did the same for applied psychology using 147,328 coded correlations from metaBUS and found a median |r| of .16.
+
+It helps to be clear about what Gignac and Szodorai's correlations are between. Each is a meta-analytic estimate of the relationship between two constructs (IQ and grit, say), pooled across studies. Items on one instrument are written to measure a single construct, so two of them should correlate more strongly than two distinct constructs do, even though each item is far noisier than a scale score. Published matrices sit in between: authors print the variables they modelled, and these often include subscales of one instrument or closely related measures. So we expect the ordering between-construct benchmarks < published matrices < items. The questions of interest are by how much, and where the order breaks down.
+
+Domain matters as well. @botes2025 synthesised 23 meta-analyses of individual differences in second-language learning (1,719 effect sizes) and found quartiles of .20, .35 and .50, with correlations differing by the type of individual difference (cognitive, conative, affective or personality). A benchmark for correlations between constructs depends on which constructs.
 
 Both are built from correlations that someone coded one at a time. IRW holds two other kinds of evidence:
 
@@ -309,7 +317,7 @@ These answer somewhat different questions, and we think the gap between them is 
 
 Some published tables share a sample, so we keep one table from each such group; this drops `r n_dropped_tables` tables, using the `overlaps` record field. That leaves `r n_pub_tables` tables, `r num(n_pub_matrices)` matrices and `r num(n_pub_cells)` off-diagonal cells. Covariances are converted to correlations. Each table counts once: its cells share a single unit of weight. This keeps the large meta-analytic tables, some of which hold dozens of matrices, from swamping everything else.
 
-With that weighting, the 25th, 50th and 75th percentiles of |r| are **`r f2(q_pub_tab[1])`, `r f2(q_pub_tab[2])` and `r f2(q_pub_tab[3])`**. Each is well above the corresponding Gignac and Szodorai percentile (.11, .19, .29), and the median and 75th percentile are nearly double.
+With that weighting, the 25th, 50th and 75th percentiles of |r| are **`r f2(q_pub_tab[1])`, `r f2(q_pub_tab[2])` and `r f2(q_pub_tab[3])`**. Each is well above the corresponding Gignac and Szodorai percentile (.11, .19, .29), and the median and 75th percentile are nearly double. That is the direction the ordering above predicts. The published quartiles are close to the second-language benchmarks reported by @botes2025: .20, .35 and .50.
 
 ```{r}
 #| label: fig-pub-dist
@@ -374,7 +382,7 @@ A core table is eligible if it has 3 to 300 items, at least 100 respondents, a d
 
 Pearson is also computed on the raw codes for every table.
 
-The two estimators answer different questions. Polychoric and tetrachoric correlations estimate how the latent variables behind the items correlate. Pearson describes the observed codes, as the published matrices, mostly Pearson on scale scores, do. So when the two sides are compared we use Pearson on both (thanks to Lijin Zhang for pressing this point in review), and within core we report both.
+The two estimators answer different questions. Polychoric and tetrachoric correlations estimate how the latent variables behind the items correlate. Pearson describes the observed codes. Most published matrices are probably Pearson correlations between observed scale scores, but that is an assumption: the estimator is recorded as unknown for `r num(n_mt_unknown)` of the `r num(n_mt)` published matrices, and IRW does not yet record whether a matrix correlates mean scores, factor scores or latent factors (see the caveats). So when the two sides are compared we use Pearson on both (thanks to Lijin Zhang for pressing this point in review), and within core we report both.
 
 Response direction is not harmonised across core items. A reverse-keyed item stored raw correlates negatively with the rest of its scale, and that sign means nothing substantively, so the headline uses |r|. Weighting each table equally, the 25th, 50th and 75th percentiles of inter-item Pearson |r| are **`r f2(q_core_pear[1])`, `r f2(q_core_pear[2])` and `r f2(q_core_pear[3])`**. With polychoric and tetrachoric correlations they are `r f2(q_core_tab[1])`, `r f2(q_core_tab[2])` and `r f2(q_core_tab[3])`. The choice of estimator alone moves the median by `r f2(q_core_tab[2] - q_core_pear[2])`.
 
@@ -512,7 +520,8 @@ A pair above the ceiling is not necessarily an error. Coefficient alpha understa
 - **Published matrices are curated.** Authors print the variables they modelled, and IRW's holdings lean on CC BY articles and open deposits. The published side answers "typical in openly licensed published matrices", not "typical in psychology".
 - **Core has its own selection.** It holds whatever data people chose to share, and the core pass excludes longitudinal, sparse (density below .5) and very large tables.
 - **|r| is biased upward near zero.** Taking absolute values folds noise around zero into positive values, which inflates small correlations. This matters little for inter-item pairs, which mostly sit well above zero, but it is why both sides are summarised with |r| for the comparison.
-- **The estimators differ.** Published matrices are mostly Pearson on scale scores, so the comparisons between the two sides use Pearson on core items too. Even then, Pearson on coarse item codes is attenuated in a way that Pearson on scale scores largely is not. Polychoric and tetrachoric correlations remove that attenuation but describe latent variables rather than observed scores, and run higher (see the figures above).
+- **The estimators differ.** Published matrices are probably mostly Pearson on scale scores, so the comparisons between the two sides use Pearson on core items too. Even then, Pearson on coarse item codes is attenuated in a way that Pearson on scale scores largely is not. Polychoric and tetrachoric correlations remove that attenuation but describe latent variables rather than observed scores, and run higher (see the figures above).
+- **Published correlations are not all of observed scores.** A correlation between two constructs can come from mean or sum scores, from factor scores, or from latent factors in a CFA or EFA/ESEM model, and on the same data these can differ a great deal. @shao2022 report .69 for mean scores, .82 for CFA and .51 for ESEM for one pair of factors. A CFA correlation is close to a correlation corrected for unreliability (compare the toy example above), so matrices of latent correlations run higher than matrices of scale scores. `irw_cov` does not yet record which kind each matrix holds, so the published distribution mixes them. The benchmarks on this page are best read as benchmarks for correlations between observed scores.
 - **Within- and between-construct pairs are mixed** on the published side. Separating them needs construct labels on variables, which IRW does not have yet.
 
 ## What could come next
@@ -520,6 +529,8 @@ A pair above the ceiling is not necessarily an error. Coefficient alpha understa
 - Breakdowns of the core side by sample tags as well as construct type.
 - Fuller `framework` tagging on the published side, so the behaviour-model comparison rests on more than a handful of tables.
 - More instruments matched across the two sides, beyond the Rosenberg scale.
+- Recording in `irw_cov` whether each matrix correlates observed scores, factor scores or latent factors, and comparing the kinds where a paper reports more than one.
+- On the core side, where an instrument's subscales are stored as separate tables with the same respondents, computing the correlations between subscales three ways (mean scores, CFA and ESEM) from the item data.
 
 ```{r}
 #| label: failures
