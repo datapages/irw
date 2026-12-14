@@ -81,6 +81,19 @@ candidate_tables <- md %>%
   ) %>%
   pull(table)
 
+# Keep to the tables whose columns were inspected by hand for this page. The
+# corpus has grown since that search, and a later keyword match has had no
+# such review, so it should not enter the page's candidate table on its own.
+reviewed_tables <- c(
+  "alcoholstroop_jones2024", "imps2025_hf",
+  "mexico_2024_q1safety_conflicts", "mexico_2025_q3safety_conflicts",
+  "mexico_2024_q4safety_conflicts", "mexico_2024_q2safety_conflicts",
+  "mexico_2024_q3safety_conflicts", "mexico_2025_q1safety_conflicts",
+  "mexico_2025_q4safety_conflicts", "mexico_2025_q2safety_conflicts"
+)
+# The three enkavi_2019_* tables are added to the summary separately below.
+candidate_tables <- intersect(candidate_tables, reviewed_tables)
+
 message("Keyword screen matched ", length(candidate_tables), " tables: ",
         paste(candidate_tables, collapse = ", "))
 
@@ -144,11 +157,8 @@ print(step0_summary, width = Inf)
 # above plus direct inspection of each table's condition-coding scheme
 # (documented in the prep_* functions below):
 #
-#   imps2025_hf (Hearts & Flowers, imps2025 datathon data) -- KEPT, as two
-#     variants: "blocked" (hearts test vs. flowers test blocks) and "mixed"
-#     (item-level heart/flower trials within the mixed test block). `block`
-#     has 3 levels (hearts/flowers/mixed test), not 2 -- the mixed block is
-#     used as a second, trial-intermixed contrast rather than discarded.
+#   imps2025_hf (Hearts & Flowers, imps2025 datathon data) -- KEPT, hearts
+#     test block vs. flowers test block (the only two blocks in the table).
 #     Has a genuine `time` wave variable -> supports test-retest.
 #
 #   alcoholstroop_jones2024 (addiction/attentional-bias Stroop) -- KEPT.
@@ -369,18 +379,6 @@ prep_hf_blocked <- function(df) {
     )
 }
 
-prep_hf_mixed <- function(df) {
-  df %>%
-    filter(block == "mixed test") %>%
-    transmute(
-      id = as.character(id),
-      condition = factor(ifelse(stim_shape == "heart", "congruent", "incongruent"),
-                          levels = c("congruent", "incongruent")),
-      rt = rt, correct = as.integer(resp), rt_eligible = as.integer(resp),
-      wave = time
-    )
-}
-
 prep_alcoholstroop <- function(df) {
   df %>%
     mutate(rt = as.numeric(rt)) %>%
@@ -442,8 +440,7 @@ prep_enkavi_flanker <- function(df) {
 
 hf_wave_order <- c(
   "2021-2022 Fall" = 1, "2021-2022 Spring" = 2,
-  "2022-2023 Fall" = 3, "2022-2023 Spring" = 4,
-  "PLUS Fall" = 10, "PLUS Spring" = 11
+  "2022-2023 Fall" = 3, "2022-2023 Spring" = 4
 )
 
 enkavi_wave_order <- c("1" = 1, "2" = 2)
@@ -452,12 +449,8 @@ enkavi_wave_pairs  <- list(c("1", "2"))
 specs <- list(
   list(key = "imps2025_hf_blocked", table = "imps2025_hf", task_type = "congruency",
        prep_fn = prep_hf_blocked, wave_order = hf_wave_order,
-       wave_pairs = list(c("PLUS Fall", "PLUS Spring"), c("2021-2022 Fall", "2021-2022 Spring")),
+       wave_pairs = list(c("2021-2022 Fall", "2021-2022 Spring")),
        notes = "Hearts & Flowers (imps2025 datathon): hearts test block = congruent (respond same side), flowers test block = incongruent (respond opposite side)."),
-  list(key = "imps2025_hf_mixed", table = "imps2025_hf", task_type = "congruency",
-       prep_fn = prep_hf_mixed, wave_order = hf_wave_order,
-       wave_pairs = list(c("PLUS Fall", "PLUS Spring"), c("2021-2022 Fall", "2021-2022 Spring")),
-       notes = "Hearts & Flowers mixed test block: trial-intermixed congruent/incongruent contrast (heart vs. flower stimulus within the same block), unlike the blocked design above."),
   list(key = "alcoholstroop_jones2024", table = "alcoholstroop_jones2024", task_type = "attentional-bias",
        prep_fn = prep_alcoholstroop, wave_order = NULL, wave_pairs = NULL,
        notes = "Addiction/attentional-bias Stroop: neutral word (congruent analogue) vs. alcohol-related word (incongruent analogue). Not a classic color-word conflict task, but structurally identical: per-trial rt + accuracy in two conditions. No wave variable -- split-half only."),
@@ -623,6 +616,37 @@ message("\nComparison table (floor=5, split-half):")
 print(comparison_table, n = 100)
 
 # ==============================================================================
+# Stop-signal: does the difference score stay reliable because of trial count?
+#
+# The stop-signal table has far more trials per person than the other tasks.
+# Re-estimate its RT split-half reliabilities after keeping a random n trials
+# per person and condition.
+# ==============================================================================
+
+stopsignal_trial_counts <- local({
+  set.seed(20261214)
+  dt <- as.data.table(prep_matzke(irw_fetch_retry("matzke-etal-2019")))
+  dt <- dt[rt_eligible == 1 & !is.na(rt), .(id, condition, rt)]
+  one_draw <- function(n) {
+    x <- dt[sample(.N)]
+    x[, k := seq_len(.N), by = .(id, condition)]
+    x <- x[k <= n]
+    x[, half := k %% 2]
+    w <- data.table::dcast(x[, .(m = mean(rt)), by = .(id, condition, half)],
+                           id ~ condition + half, value.var = "m")
+    c(congruent   = spearman_brown(cor(w$congruent_0, w$congruent_1)),
+      incongruent = spearman_brown(cor(w$incongruent_0, w$incongruent_1)),
+      difference  = spearman_brown(cor(w$incongruent_0 - w$congruent_0,
+                                       w$incongruent_1 - w$congruent_1)))
+  }
+  map_dfr(c(10, 20, 48, Inf), function(n) {
+    r <- rowMeans(replicate(N_SPLITS, one_draw(n)))
+    tibble(trials_per_condition = n, !!!as.list(r))
+  })
+})
+print(stopsignal_trial_counts)
+
+# ==============================================================================
 # Save results
 # ==============================================================================
 
@@ -632,6 +656,7 @@ saveRDS(
     results = results,
     comparison_table = comparison_table,
     hedge2018_reference = hedge2018_reference,
+    stopsignal_trial_counts = stopsignal_trial_counts,
     n_splits = N_SPLITS,
     trial_floors = c(N_TRIAL_FLOOR, N_TRIAL_FLOOR_SENS),
     date_run = Sys.Date(),
