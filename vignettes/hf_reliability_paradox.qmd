@@ -380,6 +380,15 @@ support split-half only.
 ### Split-half reliability: conditions vs. difference scores
 
 ```{r}
+#| echo: false
+# Stop-signal reliability after thinning to n trials per person and condition
+ss_n <- function(n, condition) {
+  d <- .cache$stopsignal_trial_counts
+  sprintf("%.2f", d[[condition]][d$trials_per_condition == n])
+}
+```
+
+```{r}
 #| label: fig-splithalf
 #| fig-cap: "Split-half reliability (Spearman-Brown corrected; mean ± SD across splits) for each condition and the difference score, trial floor = 5, for the five congruency-style datasets. Difference-score reliability drops relative to the conditions it's built from in every one of them, though the size of the drop varies widely. The stop-signal dataset is excluded here and shown separately in [Stop-signal: a structural comparison], since failed-stop RT isn't a congruency contrast in the same sense."
 #| fig-height: 7
@@ -477,7 +486,7 @@ would. This table has no intermixed block, so we can't check.
 
 The stop-signal dataset was excluded from @fig-splithalf above because it
 doesn't share the congruent/incongruent structure of the other five
-datasets, and its result is the opposite of the general pattern: its
+datasets, and its result looks like an exception to the general pattern: its
 difference-score reliability stays high
 (`r sprintf("%.2f", results$reliability_est[results$dataset=="matzke_stopsignal_2019" & results$measure=="rt" & results$reliability_type=="difference" & results$trial_floor==5])`),
 barely below its congruent (go,
@@ -487,17 +496,20 @@ and incongruent (stop,
 components. As detailed in Methods, this isn't really a like-for-like
 difference score: $D_{rt}$ here is failed-stop RT minus go RT, not
 Hedge et al.'s race-model SSRT, so this figure is a structural comparison,
-not a validated inhibition measure. Failed-stop RT and go RT are driven by
-different aspects of the race model (a fast guess vs. the whole
-go-process distribution) and so are less tightly coupled across people
-than two congruency conditions of the same trial type — the
-variance-shrinkage mechanism has less to work with. That makes it a useful
-negative case (the paradox is not automatic whenever you subtract two
-RTs — it depends on how correlated the two quantities are across people),
-but not a direct replication attempt, and it should not be read alongside
-the congruency tasks above as if it were measuring the same kind of
-contrast. A proper replication would need the race-model SSRT integration
-method Hedge et al. use, which we do not implement here.
+not a validated inhibition measure.
+
+The exception is mostly a matter of trial counts. Failed-stop RT and go RT are
+very highly correlated across people
+(`r with(subset(results, dataset == "matzke_stopsignal_2019" & measure == "rt" & reliability_type == "difference" & trial_floor == 5), sprintf("%.2f", cov_cong_incong / sqrt(var_congruent * var_incongruent)))`)
+so the variance-shrinkage mechanism applies here too. But each person
+contributes far more trials than in the other tasks, which averages away most of the trial-level noise in the difference. If we keep only
+10 random trials per person and condition, the difference score's reliability
+falls to `r ss_n(10, "difference")`, while go and failed-stop RT stay at
+`r ss_n(10, "congruent")` and `r ss_n(10, "incongruent")`. With 48 trials, about what the
+Enkavi tasks have, it is `r ss_n(48, "difference")`. So the paradox is present in this
+task as well, and enough trials can largely overcome it. This is still not a
+direct replication of Hedge et al.: that would need the race-model SSRT
+integration method they use, which we do not implement here.
 
 Stop accuracy (the inhibition rate, in the full table above) has a
 reliability near zero
@@ -751,7 +763,7 @@ knitr::kable(comparison)
 A few things stand out. First, the *direction* of the effect (condition
 reliability >> difference-score reliability) matches Hedge et al. in every
 task pair shown here (the stop-signal analogue, excluded from this table,
-runs the opposite way — see [Stop-signal: a structural comparison]).
+barely shows it at its full trial count — see [Stop-signal: a structural comparison]).
 Second, our absolute IRW split-half numbers for individual conditions run
 higher than Hedge et al.'s test-retest ICCs — expected, since split-half
 reliability has no opportunity for between-session instability to erode it,
@@ -800,11 +812,12 @@ and the Enkavi et al. 2019 Stroop, Simon, and ANT Flanker tasks) spanning
 split-half and true test-retest designs in both a developmental and a
 stable-adult sample, individual congruent and incongruent conditions are
 consistently far more reliable than the within-subject difference score
-built from them, but several of those difference scores — H&F, the Enkavi Simon task, and (most strikingly) the Enkavi Stroop and
-ANT Flanker tasks — retain moderate reliability rather than collapsing
+built from them, but several of those difference scores — H&F, the Enkavi
+Simon task, and (most strikingly) the Enkavi Stroop and ANT Flanker tasks —
+retain moderate reliability rather than collapsing
 outright. The mechanism is exactly the one @hedge2018reliability
-describe: the two conditions are highly correlated across people, so most
-of their between-person variance cancels in the subtraction (@eq-vardiff),
+describe: in every task but H&F the two conditions are highly
+correlated across people, so most of their between-person variance cancels in the subtraction (@eq-vardiff),
 while trial-level noise does not. @enkavi2019's own analysis of a much
 broader task battery reaches the same conclusion by a different route,
 which is reassuring convergent evidence that this isn't an artifact of our

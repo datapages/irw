@@ -616,6 +616,37 @@ message("\nComparison table (floor=5, split-half):")
 print(comparison_table, n = 100)
 
 # ==============================================================================
+# Stop-signal: does the difference score stay reliable because of trial count?
+#
+# The stop-signal table has far more trials per person than the other tasks.
+# Re-estimate its RT split-half reliabilities after keeping a random n trials
+# per person and condition.
+# ==============================================================================
+
+stopsignal_trial_counts <- local({
+  set.seed(20261214)
+  dt <- as.data.table(prep_matzke(irw_fetch_retry("matzke-etal-2019")))
+  dt <- dt[rt_eligible == 1 & !is.na(rt), .(id, condition, rt)]
+  one_draw <- function(n) {
+    x <- dt[sample(.N)]
+    x[, k := seq_len(.N), by = .(id, condition)]
+    x <- x[k <= n]
+    x[, half := k %% 2]
+    w <- data.table::dcast(x[, .(m = mean(rt)), by = .(id, condition, half)],
+                           id ~ condition + half, value.var = "m")
+    c(congruent   = spearman_brown(cor(w$congruent_0, w$congruent_1)),
+      incongruent = spearman_brown(cor(w$incongruent_0, w$incongruent_1)),
+      difference  = spearman_brown(cor(w$incongruent_0 - w$congruent_0,
+                                       w$incongruent_1 - w$congruent_1)))
+  }
+  map_dfr(c(10, 20, 48, Inf), function(n) {
+    r <- rowMeans(replicate(N_SPLITS, one_draw(n)))
+    tibble(trials_per_condition = n, !!!as.list(r))
+  })
+})
+print(stopsignal_trial_counts)
+
+# ==============================================================================
 # Save results
 # ==============================================================================
 
@@ -625,6 +656,7 @@ saveRDS(
     results = results,
     comparison_table = comparison_table,
     hedge2018_reference = hedge2018_reference,
+    stopsignal_trial_counts = stopsignal_trial_counts,
     n_splits = N_SPLITS,
     trial_floors = c(N_TRIAL_FLOOR, N_TRIAL_FLOOR_SENS),
     date_run = Sys.Date(),
