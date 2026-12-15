@@ -41,7 +41,7 @@ A file MUST be in long format, one row per response, and MUST contain the column
 
 - A code for a missing or non-substantive answer (e.g., `-9`, `99`, "don't know") is not a response. Rows without a response SHOULD be omitted rather than carried with an empty `resp`, and a text token such as `NA` is not a number.
 
-- **Exception: omitted versus not reached.** Where the source documents separate codes for an item the respondent saw and skipped (omitted) and one they never reached (as IEA studies such as TIMSS and PIRLS do), an omitted item is a response: it SHOULD be scored `resp = 0`, with the source's code kept in `resp_raw`. Not-reached rows are not responses and SHOULD be omitted. Where the source does not distinguish the two, the rule above applies.
+- **Exception: omitted versus not reached.** Where the source documents separate codes for an item the respondent saw and skipped (omitted) and one they never reached (as IEA studies such as TIMSS and PIRLS do), an omitted item is a response: it SHOULD be scored `resp = 0`, with the source's code kept in `resp_raw`. Not-reached rows are not responses and SHOULD be omitted, unless the table carries `resp_miss` (below), in which case they are kept with `resp` empty and `resp_miss = not_reached`. Where the source does not distinguish the two, the rule above applies.
 
 - Response values that were imputed in the original data SHOULD be removed.
 
@@ -66,6 +66,8 @@ The first three columns SHOULD be `id`, `item`, `resp`, in that order, followed 
 These elements are optional features of IRW datasets. When IRW datasets have these columns, they have been consistently formatted as per the data standards described here.
 
 - `resp_raw` The response as it was originally recorded, retained alongside `resp` in cases where scoring discards information a user may want back. The typical example is a multiple-choice item: `resp` is the scored 0/1, while `resp_raw` holds the option the respondent actually selected (e.g. `A` through `E`), including whatever codes the original source used for an omitted or unreadable response. `resp` remains the numeric column intended for psychometric modelling; `resp_raw` is not numeric and is not a substitute for it. Note the order of the two parts of the name: the column is `resp_raw`, not `raw_resp`.
+
+- `resp_miss` Why a response is missing, for tables whose source records distinct reasons. Such a table keeps its missing rows, with `resp` empty, and `resp_miss` takes one of six values: `omitted` (a test item the respondent saw and skipped), `not_reached` (a test item the respondent never got to), `dont_know`, `no_answer` (asked, and the respondent declined or gave no answer), `not_applicable` (routed past by a filter question), and `missing` (missing in the source, with no reason given). `resp_miss` is empty wherever there is a response, except that an omitted item scored `resp = 0` under the omitted-versus-not-reached exception in C4 also carries `omitted`. An absent row still means the item was not part of that person's form. Dropping rows with an empty `resp` gives the table as it would be without the column. The tables that carry it make up the `missingness` [collection](collections.qmd), for studying missing data and non-response.
 
 - `rt` The response time used to produce an item response is coded in seconds.
 
@@ -124,3 +126,4 @@ See [Contributing data to the IRW](contribute.qmd) for how to send a file.
 | Version | Date | Change |
 |---|---|---|
 | 1.0 (beta) | 2026-09-19 | First numbered version, released as a beta. Clauses C1–C7 state the rules this page previously gave as prose, and the rules `irw-validate` already enforced: C5 (repeated responses) and C7 (column order) were enforced but not written here. Intake policy separated from the format; tables published earlier may not conform. `item` is always authoritative (C3); the earlier description of trial data, in which `item` could be uninformative, is withdrawn, and `trial_` columns are defined as trial-level details. |
+| 1.0 (beta) | 2026-12-15 | Added the optional `resp_miss` column, which records why a response is missing, and, for tables that carry it, keeps not-reached rows (C4) with `resp` empty. |
