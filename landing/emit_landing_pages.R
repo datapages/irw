@@ -1327,6 +1327,7 @@ build_page <- function(x) {
     list("Ballots cast",              num_fmt(x$m$n_ballots_cast)),
     list("Ballots with marks",        num_fmt(x$m$n_ballots_with_marks)),
     list("Duplicate marks",           num_fmt(x$m$n_duplicate_marks)),
+    list("Rankings with a tie",       num_fmt(x$m$n_tied_ballots)),
     list("Overvotes",                 num_fmt(x$m$n_overvotes)),
     list("Write-ins",                 num_fmt(x$m$n_writeins)),
     list("Write-in allowed",          x$m$write_in_allowed),
