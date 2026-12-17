@@ -78,18 +78,38 @@ if (is.null(m)) {
 }
 ```
 
-Download the recipe folder from
-[GitHub](https://github.com/ben-domingue/irw/tree/main/recipes), then run the
-recipe for the table you want, for example:
+The quickest way is the R package. `irw_build()` fetches the recipe, runs it on
+your machine and returns the table, already checked against IRW's copy:
 
-```bash
-Rscript gss.R
+```r
+library(irw)
+irw_recipes()                       # every table you can build
+irw_recipe_info("gss_wordsum")      # where the data come from, what you need
+wordsum <- irw_build("gss_wordsum") # build it and check it
+attr(wordsum, "irw_recipe")$verified
 ```
 
-The script writes the tables as CSV files in the same folder and prints the
-result of both checks. A recipe whose source needs an account says in its
-first lines what to download and where to put it. Recipes need R 4.5 or later
-(or the `digest` package) and, for SPSS, Stata and SAS sources, `haven`.
+For a source that needs a free account, download the file yourself (the
+table's entry below says which one) and pass its path:
+
+```r
+pvq <- irw_build("ess11_pvq21", raw = "ESS11e04_3.zip")
+```
+
+`irw_build()` builds every table from that source at once; the others are
+written as CSV files to the same folder. `irw_verify(name, x)` checks a table
+you built earlier. These functions are in the development version of the
+package until its next CRAN release:
+`remotes::install_github("itemresponsewarehouse/Rpkg")`. Recipes that read
+SPSS, Stata or SAS files also need `haven`.
+
+You can also run a recipe without the package. Download the recipe folder from
+[GitHub](https://github.com/ben-domingue/irw/tree/main/recipes) and run the
+script for your source, for example `Rscript gss.R`. It writes the tables as
+CSV files in the same folder and prints the result of both checks; a recipe
+whose source needs an account says in its first lines what to download and
+where to put it. Run this way, recipes need R 4.5 or later (or the `digest`
+package).
 
 ## The tables
 
@@ -141,6 +161,8 @@ if (!is.null(m)) {
       '<p><strong>In <a href="collections.html">collections</a>:</strong> %s</p>', paste(colls, collapse = "; ")) else ""
     hashes <- paste0(sprintf('<div class="recipe-hash">%s&nbsp; %s</div>',
                              k$sha256, htmlEscape(k$table)), collapse = "")
+    build_call <- if (s$access == "open") sprintf('irw_build("%s")', k$table[1]) else
+      sprintf('irw_build("%s", raw = "<your download>")', k$table[1])
     teaser <- if (nrow(k) == 1) htmlEscape(k$table) else
       sprintf("%d tables: %s", nrow(k), htmlEscape(paste(k$table, collapse = ", ")))
     cat(sprintf(paste0(
@@ -152,12 +174,14 @@ if (!is.null(m)) {
       '<p><strong>Source:</strong> <a href="%s">%s</a> &middot; not hosted because: %s</p>',
       '<p><strong>You need:</strong> %s</p>',
       '<table class="recipe-tables"><thead><tr><th>Table</th><th class="num">People</th><th class="num">Items</th><th class="num">Responses</th></tr></thead><tbody>%s</tbody></table>%s',
+      '<p><strong>Build in R:</strong> <code>%s</code></p>',
       '<p><strong>Recipe:</strong> <a href="%s%s"><code>%s</code></a> &middot; last verified %s</p>',
       '<details><summary class="entry-cite">Fingerprints (SHA-256 of the canonical CSV)</summary>%s</details>',
       '</div></details>\n'),
       htmlEscape(s$source_title), chip, teaser, fmt(sum(as.numeric(k$n_responses))),
       htmlEscape(s$source_url), htmlEscape(s$source_url), htmlEscape(s$why_not_hosted),
       htmlEscape(s$you_need), rows, coll_line,
+      htmlEscape(build_call, attribute = TRUE),
       RECIPE_BASE, htmlEscape(r), htmlEscape(r), htmlEscape(s$verified), hashes))
   }
   cat('</div>\n')
@@ -169,8 +193,10 @@ if (!is.null(m)) {
 **Why not just host these?** Because we do not have licence permission to redistribute them. A dataset with no licence is, by default, not ours to redistribute, and many large surveys make users agree not to share the files. A recipe lets you reach the same table while the source stays the only place the data come from, and keeps you in a direct relationship with the source's terms.
 
 **Can I get these with `irw_fetch()`?** No. They are not in the hosted
-dataset, so the R and Python packages cannot fetch them; build them with the
-recipe instead.
+dataset, so `irw_fetch()` cannot download them; it stops and points you to
+`irw_build()`, which builds the table on your machine instead. The Python
+package cannot build them (the recipes are R), but in its development version
+`irw.verify(name, "table.csv")` checks a table you built in R.
 
 **Something didn't match.** The most common cause is that the source has
 released a new version of its file. The recipe says which check failed. Please
