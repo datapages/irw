@@ -13,8 +13,8 @@
 #
 # Run from the repository root:
 #   REDIVIS_API_TOKEN=... Rscript vignettes/typical_correlation_compute.R [n_core]
-# It needs an irw build with source = "cov" (the development version; CRAN
-# 1.4.0 does not have it). Set IRW_LIB to a library holding that build.
+# It needs irw 1.5.0 or later (source = "cov"; 1.4.0 does not have it). Set
+# IRW_LIB to use a build in another library.
 #
 # Per-table results are cached under typical_correlation_data/{pub,core}/ so a
 # crash resumes. Output: typical_correlation_data/typical_correlation_results.rds

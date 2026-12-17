@@ -2,7 +2,7 @@
 # Full core pass for typical_correlation.qmd: every eligible core table,
 # resumable (per-table results in typical_correlation_data/timed/core/).
 #
-#   REDIVIS_API_TOKEN=... [IRW_LIB=<lib with the development irw>] sh vignettes/typical_correlation_fullrun.sh
+#   REDIVIS_API_TOKEN=... [IRW_LIB=<lib with irw 1.5.0 or later>] sh vignettes/typical_correlation_fullrun.sh
 #
 # Each R process computes at most 150 tables, then exits with status 3 and is
 # restarted, so memory R accumulates across tables is released. Any other
