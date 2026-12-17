@@ -24,6 +24,17 @@ read_manifest <- function(src) {
 }
 m <- read_manifest(url(MANIFEST_URL))
 
+# Which collections each recipe table is in (ben-domingue/irw#3956). Needs irw
+# with `recipes =` (Rpkg#258); without it, or without Redivis access, the page
+# just omits the line.
+coll_of <- tryCatch({
+  if (!"recipes" %in% names(formals(irw::irw_collection_members))) NULL else {
+    cm <- irw::irw_collection_members(recipes = TRUE)
+    cm <- cm[cm$availability == "recipe", ]
+    tapply(cm$collection, tolower(cm$table), function(x) paste(sort(unique(x)), collapse = ", "))
+  }
+}, error = function(e) NULL)
+
 fmt <- function(x) format(as.numeric(x), big.mark = ",", scientific = FALSE, trim = TRUE)
 ```
 
@@ -121,9 +132,13 @@ if (!is.null(m)) {
       '<span class="access-chip access-open">downloads automatically</span>' else
       '<span class="access-chip access-registration">free account needed</span>'
     rows <- paste0(sprintf(
-      '<tr><td><code>%s</code></td><td class="num">%s</td><td class="num">%s</td><td class="num">%s</td></tr>',
-      htmlEscape(k$table), fmt(k$n_participants), fmt(k$n_items), fmt(k$n_responses)),
+      '<tr id="t-%s"><td><code>%s</code></td><td class="num">%s</td><td class="num">%s</td><td class="num">%s</td></tr>',
+      htmlEscape(tolower(k$table)), htmlEscape(k$table), fmt(k$n_participants), fmt(k$n_items), fmt(k$n_responses)),
       collapse = "")
+    colls <- if (is.null(coll_of)) character(0) else
+      stats::na.omit(sprintf("<code>%s</code>: %s", htmlEscape(k$table), coll_of[tolower(k$table)])[!is.na(coll_of[tolower(k$table)])])
+    coll_line <- if (length(colls)) sprintf(
+      '<p><strong>In <a href="collections.html">collections</a>:</strong> %s</p>', paste(colls, collapse = "; ")) else ""
     hashes <- paste0(sprintf('<div class="recipe-hash">%s&nbsp; %s</div>',
                              k$sha256, htmlEscape(k$table)), collapse = "")
     teaser <- if (nrow(k) == 1) htmlEscape(k$table) else
@@ -136,13 +151,13 @@ if (!is.null(m)) {
       '<div class="entry-body">',
       '<p><strong>Source:</strong> <a href="%s">%s</a> &middot; not hosted because: %s</p>',
       '<p><strong>You need:</strong> %s</p>',
-      '<table class="recipe-tables"><thead><tr><th>Table</th><th class="num">People</th><th class="num">Items</th><th class="num">Responses</th></tr></thead><tbody>%s</tbody></table>',
+      '<table class="recipe-tables"><thead><tr><th>Table</th><th class="num">People</th><th class="num">Items</th><th class="num">Responses</th></tr></thead><tbody>%s</tbody></table>%s',
       '<p><strong>Recipe:</strong> <a href="%s%s"><code>%s</code></a> &middot; last verified %s</p>',
       '<details><summary class="entry-cite">Fingerprints (SHA-256 of the canonical CSV)</summary>%s</details>',
       '</div></details>\n'),
       htmlEscape(s$source_title), chip, teaser, fmt(sum(as.numeric(k$n_responses))),
       htmlEscape(s$source_url), htmlEscape(s$source_url), htmlEscape(s$why_not_hosted),
-      htmlEscape(s$you_need), rows,
+      htmlEscape(s$you_need), rows, coll_line,
       RECIPE_BASE, htmlEscape(r), htmlEscape(r), htmlEscape(s$verified), hashes))
   }
   cat('</div>\n')
