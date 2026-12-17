@@ -12,7 +12,16 @@ library(htmltools)
 library(irw)
 
 reg <- irw_collections()
-mem <- irw_collection_members()
+##Build-it-yourself (recipe) tables (ben-domingue/irw#3956) need irw with
+##`recipes =` (Rpkg#258). Read only when the pinned irw has it, so this page
+##renders the same as before under an older pin, and recipe tables appear once
+##renv.lock is bumped. `mem` stays hosted-only; `mem_all` adds recipe rows.
+has_recipes <- "recipes" %in% names(formals(irw_collection_members))
+mem_all <- if (has_recipes) irw_collection_members(recipes = TRUE) else irw_collection_members()
+if (!"availability" %in% names(mem_all)) mem_all$availability <- rep("hosted", nrow(mem_all))
+mem <- mem_all[mem_all$availability == "hosted", ]
+if (!"n_recipe_tables" %in% names(reg)) reg$n_recipe_tables <- 0L
+n_recipe_all <- length(unique(mem_all$table[mem_all$availability == "recipe"]))
 
 ##Exact-instrument collections (irw#1712): kind "instrument", curated table by table.
 ##They render as member lists below rather than as cards, since the point of them is
@@ -36,6 +45,17 @@ back the tables, ready to fetch.
 
 A table belongs to as many collections as apply: `frac20` is in both
 `math` and `q_matrix`.
+
+```{r}
+#| label: recipe-note
+#| echo: false
+#| results: asis
+if (n_recipe_all > 0) cat(glue(
+  "Collections also list **{n_recipe_all} [build-it-yourself tables](recipes.qmd)**: ",
+  "data IRW may point to but not repost, rebuilt on your machine from the source with ",
+  "a recipe. They are marked <span class=\"coll-recipe\">build it</span> and counted ",
+  "separately; `irw_collection(name, recipes = TRUE)` includes them.\n\n"))
+```
 
 Collections cover the **core family only**. No conjoint, rankings,
 competition, nominal or simulated table is a member of any collection; find
@@ -247,6 +267,9 @@ cat('
   background: #e8f1fb; color: #1a5c9e; white-space: nowrap; }
 .coll-cov.partial { background: #f6ead6; color: #8f5410; }
 .coll-cov.curated { background: #eceef0; color: #495057; }
+.coll-recipe { font-size: 0.72rem; padding: 0.12rem 0.5rem; border-radius: 100px; margin-left: 0.4rem;
+  background: #fff4e5; color: #8a5300; white-space: nowrap; text-decoration: none; }
+a.coll-recipe:hover { background: #ffe8c7; color: #8a5300; }
 .ex-controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.5rem 0 0.75rem; }
 .ex-controls input { flex: 1 1 220px; min-width: 0; padding: 0.35rem 0.6rem; border: 1px solid #dee2e6; border-radius: 6px; }
 .ex-chips { display: flex; gap: 0.35rem; flex-wrap: wrap; }
@@ -279,7 +302,7 @@ cat('
 BASES <- c("wording", "supplied", "name")
 exact_instruments <- function() {
   ex <- reg[reg$collection %in% exact, ]
-  m  <- mem[mem$collection %in% exact, ]
+  m  <- mem_all[mem_all$collection %in% exact, ]
   m$b    <- str_trim(str_extract(m$basis, "^[^;]+"))
   m$note <- str_trim(str_match(m$basis, ";\\s*(.*)$")[, 2])
   ex <- ex[order(-ex$n_tables), ]
@@ -314,7 +337,9 @@ exact_instruments <- function() {
     rev_i <- cur_rev[match(r$collection, reg$collection)]
     rev_txt <- if (is.na(rev_i)) "" else glue(" &middot; revised {rev_i}")
     trs <- paste0(glue_data(mm,
-      '<tr data-b="{b}" data-t="{tolower(table)}"><td><a href="tables/{tolower(table)}/"><code>{table}</code></a></td>',
+      '<tr data-b="{b}" data-t="{tolower(table)}"><td>',
+      '{ifelse(availability == "recipe", paste0(\'<a href="recipes.html#t-\', tolower(table), \'"><code>\', table, \'</code></a> <span class="coll-recipe">build it</span>\'), ',
+      'paste0(\'<a href="tables/\', tolower(table), \'/"><code>\', table, \'</code></a>\'))}</td>',
       '<td><span class="ex-pill"><span class="ex-sw ex-{b}"></span>{b}</span></td>',
       '<td>{ifelse(is.na(note), "", paste0(\'<span class="ex-note">\', htmlEscape(note), "</span>"))}</td></tr>'),
       collapse = "")
@@ -394,6 +419,7 @@ for (k in KIND_META$kind) {
       '<span class="entry-title">{r$label}<span class="coll-code">{r$collection}</span></span>',
       '<span class="entry-teaser">{htmlEscape(desc)}</span>',
       '<span class="entry-meta"><span class="coll-n">{r$n_tables} tables</span>',
+      '{if (r$n_recipe_tables > 0) paste0(\'<a class="coll-recipe" href="recipes.html" title="Build-it-yourself tables, not on Redivis">+\', r$n_recipe_tables, \' to build</a>\') else ""}',
       '<span class="coll-cov {cov_cls}">{cov_txt}</span></span>',
       '</div></div>\n'
     ))))
