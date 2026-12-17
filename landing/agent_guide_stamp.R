@@ -163,7 +163,7 @@ fmt <- function(n) formatC(n, format = "d", big.mark = ",")
 # So the claims are checked against the published wheel's `__all__`, not against
 # the repository and not against anyone's memory. A name this file says is
 # missing and the release exports is a hard error in CI.
-PY_ABSENT <- c("tags", "predict", "simu_diff")
+PY_ABSENT <- c("tags", "predict")
 
 pypi_exports <- function() {
   info <- fromJSON("https://pypi.org/pypi/irw/json", simplifyVector = FALSE)
