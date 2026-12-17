@@ -168,7 +168,7 @@ The family holds `r fmt_n(n_mat)` matrices in `r n_tab` tables, computed from `r
 
 Most tables are one of two rather different kinds. `r n_single` hold a single matrix, the kind fitted directly, as in the lavaan example above. `r n_corpus` are meta-analytic SEM corpora of twenty or more matrices, one per study, and together they hold `r share_corpus`% of the family's matrices; `irw_cov2list()` reads a corpus in one call. Where did the matrices come from? `r pkg[["tabs"]]` tables (`r fmt_n(pkg[["mats"]])` matrices) were transcribed from R packages and checked cell by cell against the package's copy, `r dep[["tabs"]]` tables (`r fmt_n(dep[["mats"]])` matrices) were read from openly licensed data deposits, and `r ext[["tabs"]]` tables (`r fmt_n(ext[["mats"]])` matrices) were copied from the correlation tables of openly licensed articles. A matrix takes the licence of the copy it came from: a GPL package's matrix is reshared under the GPL, an article's under its CC BY licence.
 
-The records are only as complete as their sources, and the gaps are worth knowing about before you fit anything. `r coverage``r nonpd_blank` Each matrix's record is in `irw_metadata(source = "cov")`, and the `n_vars`, `n_obs`, `n_samples`, `matrix_type` and `is_pd` filters in `irw_filter()` select on the quantities summarised here. There is not yet a way to select tables by subject ([irw#3645](https://github.com/ben-domingue/irw/issues/3645)).
+The records are only as complete as their sources, and the gaps are worth knowing about before you fit anything. `r coverage``r nonpd_blank` Each matrix's record is in `irw_metadata(source = "cov")`, and the `n_vars`, `n_obs`, `n_samples`, `matrix_type` and `is_pd` filters in `irw_filter()` select on the quantities summarised here; the subject filters are below.
 
 ```{r}
 #| label: fig-cov-design
@@ -191,6 +191,64 @@ family_bar(table(cut(cm$n_obs, c(0, 100, 250, 500, 1000, 5000, Inf), labels = c(
 #| fig-height: 3.4
 #| fig-width: 7
 family_bar(ctry_top, xlab = "Country (ISO code)", ylab = "Matrices")
+```
+
+### What the matrices are about
+
+```{r}
+#| label: cov-tags
+#| include: false
+## Subject tags (irw#3645): construct_type and sample use core's values, comma-joined
+## when a table has several; framework is cov-only and single. The tags are per
+## table, repeated on each of its matrices in cov_metadata, so count one row per table.
+has_cov_tags <- all(c("construct_type", "sample", "framework") %in% names(cm))
+tg <- if (has_cov_tags) cm[!duplicated(cm$table), c("table", "construct_type", "sample", "framework")] else cm[0, "table", drop = FALSE]
+split_tags <- function(x) { x <- trimws(unlist(strsplit(as.character(x[filled(x)]), ","))); x[nzchar(x)] }
+ct_top  <- if (has_cov_tags) sort(table(split_tags(tg$construct_type)), decreasing = TRUE) else integer(0)
+smp_top <- if (has_cov_tags) sort(table(split_tags(tg$sample)), decreasing = TRUE) else integer(0)
+fw_top  <- if (has_cov_tags) sort(table(split_tags(tg$framework)), decreasing = TRUE) else integer(0)
+n_tagged <- if (has_cov_tags) sum(filled(tg$construct_type)) else 0
+n_ct_multi <- if (has_cov_tags) sum(grepl(",", tg$construct_type, fixed = TRUE)) else 0
+n_fw <- if (has_cov_tags) sum(filled(tg$framework)) else 0
+fw_names <- c(TPB = "theory of planned behaviour", RAA = "reasoned action approach",
+              HAPA = "health action process approach", TAM = "technology acceptance model",
+              UTAUT = "unified theory of acceptance and use of technology",
+              SCCT = "social cognitive career theory", HBM = "health belief model",
+              status_attainment = "Blau-Duncan status attainment")
+fw_text <- if (length(fw_top)) paste(sprintf("`%s` (%s, %d)", names(fw_top),
+  ifelse(is.na(fw_names[names(fw_top)]), "", fw_names[names(fw_top)]), as.integer(fw_top)), collapse = ", ") else ""
+```
+
+```{r}
+#| label: cov-tags-text
+#| results: asis
+#| echo: false
+#| eval: !expr has_cov_tags
+cat(paste0(
+  "Each table carries subject tags, so matrices can be found by what they measure. `construct_type` and `sample` are core's own columns, with core's values and tagging rules, so one filter value finds core and covariance tables alike: `irw_filter(source = \"cov\", construct_type = \"Personality\")`. A table is tagged by what its variables measure, not by what its paper was about. ",
+  if (n_tagged == n_tab) "Every table is tagged, and " else paste0(fmt_n(n_tagged), " of the ", fmt_n(n_tab), " tables are tagged; "),
+  fmt_n(n_ct_multi), " have more than one construct type and are counted under each. ",
+  "A third tag, `framework`, names the theory a matrix was assembled to test, which construct type cannot say. ", fmt_n(n_fw), " tables have one: ", fw_text, ". ",
+  "The rules, including how `sample` reads on a table pooled from many studies, are in the [covariance README](https://github.com/ben-domingue/irw/blob/main/data/covariance/README.md#subject-tags-3645). ",
+  if (n_tagged < n_tab) "Tables built since the last tagging pass have no tags yet and match no subject filter." else "", "\n"))
+```
+
+```{r}
+#| label: fig-cov-construct
+#| fig-cap: "Covariance tables by construct type and by sample. A table with several values counts once for each."
+#| fig-height: 3.8
+#| fig-width: 9
+#| eval: !expr has_cov_tags
+par(mfrow = c(1, 2))
+hbar <- function(d, xlab) {
+  op <- par(mar = c(4, 13, 1, 2), mgp = c(2.4, 0.7, 0)); on.exit(par(op))
+  d <- rev(d)
+  b <- barplot(d, horiz = TRUE, col = family_fill, border = NA, las = 1, cex.names = 0.8,
+               xlim = c(0, max(d) * 1.18), xlab = xlab)
+  text(d, b, labels = d, pos = 4, cex = 0.8, xpd = TRUE)
+}
+hbar(ct_top, "Tables, by construct type")
+hbar(smp_top, "Tables, by sample")
 ```
 
 ### Every table in the family
