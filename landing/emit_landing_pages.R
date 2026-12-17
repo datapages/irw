@@ -561,19 +561,41 @@ uniqueness_html <- function(x) {
     "granularity: see the <a href=\"", STANDARD_URL, "\">data standard</a>.</p>\n")
 }
 
+# What the data standard says a column means, or "" when it says nothing: the
+# exact entry for a standard column, the family entry (qmatrix*, trial_*, ...)
+# for a member of one. Covariates are never given their family's generic text.
+column_meaning <- function(col, defined_by, standard) {
+  if (defined_by == "standard") return(standard$exact[[col]] %||% "")
+  if (defined_by == "standard_family" && !startsWith(col, "cov_")) {
+    fam <- names(standard$family)[startsWith(col, names(standard$family))]
+    if (length(fam)) return(standard$family[[fam[which.max(nchar(fam))]]])
+  }
+  ""
+}
+
+# A column's description for the JSON-LD (datapages/irw#482, item 2): the same
+# facts the Codebook section shows, as plain text. "" when the codebook has
+# nothing to say, and the column is then listed by name alone, as before.
+column_description <- function(col, docs, standard) {
+  if (is.null(docs) || !nrow(docs)) return("")
+  r <- docs[docs$column == col, , drop = FALSE]
+  if (!nrow(r)) return("")
+  r <- r[1, ]
+  meaning <- column_meaning(col, r$defined_by, standard)
+  if (nzchar(meaning)) return(meaning)
+  if (startsWith(col, "cov_"))
+    return(if (nzchar(r$source_column))
+      paste0("Respondent covariate, from the source column ", r$source_column, ".")
+      else "Respondent covariate.")
+  ""
+}
+
 codebook_html <- function(x, standard) {
   d <- x$coldocs
   if (is.null(d) || !nrow(d) || !length(x$variables)) return("")
   d <- d[match(x$variables, d$column, nomatch = 0), , drop = FALSE]  # the table's own order
   if (!nrow(d)) return("")
-  meaning_of <- function(col, defined_by) {
-    if (defined_by == "standard") return(standard$exact[[col]] %||% "")
-    if (defined_by == "standard_family" && !startsWith(col, "cov_")) {
-      fam <- names(standard$family)[startsWith(col, names(standard$family))]
-      if (length(fam)) return(standard$family[[fam[which.max(nchar(fam))]]])
-    }
-    ""
-  }
+  meaning_of <- function(col, defined_by) column_meaning(col, defined_by, standard)
   row_html <- function(i) {
     r <- d[i, ]
     line_url <- if (nzchar(r$script) && nzchar(r$script_line))
@@ -802,8 +824,12 @@ build_jsonld <- function(x) {
   if (length(based)) d$isBasedOn <- based
   if (length(x$keywords)) d$keywords <- x$keywords
   if (length(x$variables)) {
-    d$variableMeasured <- lapply(x$variables, function(v)
-      list("@type" = "PropertyValue", name = v))
+    d$variableMeasured <- lapply(x$variables, function(v) {
+      pv <- list("@type" = "PropertyValue", name = v)
+      desc <- column_description(v, x$coldocs, STANDARD)
+      if (nzchar(desc)) pv$description <- desc
+      pv
+    })
   }
   # The CSV download is listed only when x$rows_url exists, i.e. the table is
   # small enough for Redivis to serve without a login (see ANON_MAX_BYTES). A
