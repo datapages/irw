@@ -4,7 +4,7 @@ description: |
   How far up the ladder of polytomous IRT models is it worth climbing?
   Twenty-six models, from a binomial model with two parameters per item to the
   nominal response model, are fit to the same training data in more than 1,200
-  IRW tables (twelve core models on every table, the rest on subsets) and judged on held-out responses with ω_c and ω_t, the polytomous
+  IRW tables, pooled across two passes of the pipeline (twelve core models on every table, the rest on subsets), and judged on held-out responses with ω_c and ω_t, the polytomous
   InterModel Vigorish, alongside BIC and absolute fit statistics. The models
   form a ladder of nested adjacent-category models with spurs for one-slope,
   cumulative, sequential, tree and linear factor models. Do slopes or
@@ -253,6 +253,17 @@ if (!cache_ok) {
 
 ::: {.callout-note}
 This vignette — the table sample, the compute script, the analysis design and the writing below — was produced largely by Claude (Anthropic), working from a task specification and with human review. Treat the methodological choices and interpretations accordingly, and check the code (listed under [Code](#code), starting with [`poly_ladder_compute.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_compute.R)) directly if you're relying on the numbers here.
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: a short glossary"}
+
+- **Slope** (discrimination): how sharply an item's responses change with the latent trait θ. "One slope" means the same slope for every item; "item slopes" means one per item.
+- **Threshold**: a point on θ where the model's prediction switches between categories. Its meaning depends on the model. In adjacent-category models (the binomial, the shape models, the PCM, GPCM and RSM) it is where two neighbouring categories are equally likely; in the cumulative GRM it is where a response at or above category k becomes as likely as one below it; in the sequential model it is where going past category k is even odds for someone who reached it. Threshold values are not comparable across these families.
+- **Shape parameters** (ν, λ): two parameters added to the binomial. The dispersion ν spreads the thresholds apart or squeezes them together; the skew λ makes their spacing uneven.
+- **ω_c and ω_t**: the polytomous InterModel Vigorish, a model's held-out gain over a baseline (here the binomial 2PL). ω_c scores the predicted category and ω_t the predicted thresholds; see [Scores](#scores).
+- **EAP**: the posterior mean of a person's θ given their training answers.
+- **Item–rest correlation**: the correlation of an item's responses with the sum of the person's other responses, a rough measure of how well the items hang together.
+
 :::
 
 ## Motivation
@@ -551,7 +562,7 @@ Start from the evenly spaced slopes (a GPCM item) and swap the slopes of categor
 
 In each table, 20% of the observed person × item responses are held out at random, with a seed fixed by the table's name. **Every model is fit to the other 80%**, and so is every fit statistic. A held-out response is predicted from the person's EAP θ, estimated from their training responses, and the trained item parameters. Models are fit only to items that show all K categories in training (the rating-scale models cannot be estimated otherwise), and every model is scored on exactly the same held-out responses.
 
-This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which favours no model in particular but makes the probabilities somewhat overconfident for people with few training responses. Each table has one random holdout; @sec-two-passes checks how much the results depend on it.
+This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That can cost the most flexible models more than the stiffer ones; a check that averages over θ instead is being run on 200 tables. Nor does a model's predictive rank here say anything about construct validity, about what the trait means, or about which model to use for another purpose; those need other evidence. Each table has one random holdout; @sec-two-passes checks how much the results depend on it.
 
 ```{r}
 #| label: per-table
@@ -613,6 +624,33 @@ if (s2_ok) {
 ```
 
 `r if (s2_ok) paste0("To see how much a single random holdout matters, ", s2_tab, " tables were refit with a second, independent holdout: the same items and respondents, different held-out cells. Per table and model, ω_t on the two holdouts correlates ", round(cor(s12$imv_t, s12$imv_t2), 2), " (ω_c ", round(cor(s12$imv_c, s12$imv_c2, use = 'complete.obs'), 2), "); the largest change in a model's median ω_t is ", f4(max(abs(s2_med$a - s2_med$b))), ", and the models' order by median ω_t has a rank correlation of ", round(s2_rank, 2), " across the two holdouts. The same model has the highest ω_t on both holdouts in only ", pct(mean(s2_top$same)), " of tables: in a typical table the best model leads the second-best by ", f4(s2_gap), " in ω_t, while a model's ω_t moves by a median of ", f4(s2_noise), " from one holdout to the other.") else ""`
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: which tables went into the second holdout, and does the result vary with K and N?"}
+
+```{r}
+#| label: tbl-split2-bands
+#| tbl-cap: "Second-holdout check by number of categories and respondents: tables in the check against all current-pass tables, the correlation of per-model ω_t across the two holdouts, and how often the same model comes out on top."
+#| echo: false
+
+if (s2_ok) {
+  tinfo2 <- cache$results %>% distinct(table, K, N) %>%
+    mutate(Kb = cut(K, c(1, 2, 4, 5, 7, Inf), labels = c("K 2", "K 3–4", "K 5", "K 6–7", "K 8+")),
+           Nb = cut(N, c(0, 499, 1999, Inf), labels = c("N < 500", "N 500–1,999", "N ≥ 2,000")))
+  band <- function(var) {
+    allc <- tinfo2 %>% count(b = .data[[var]], name = "all")
+    s12 %>% left_join(tinfo2, by = "table") %>% group_by(b = .data[[var]]) %>%
+      summarise(tables = n_distinct(table), r = cor(imv_t, imv_t2), .groups = "drop") %>%
+      left_join(s2_top %>% left_join(tinfo2, by = "table") %>% group_by(b = .data[[var]]) %>% summarise(same = mean(same), .groups = "drop"), by = "b") %>%
+      left_join(allc, by = "b") %>%
+      transmute(Band = as.character(b), `In check` = tables, `All tables` = all, `r (ω_t)` = sprintf("%.2f", r), `Same top model` = pct(same))
+  }
+  bind_rows(band("Kb"), band("Nb")) %>% knitr::kable()
+}
+```
+
+`r if (s2_ok) paste0("The check's 150 tables were a random draw from the current pass (", s2_tab, " finished), and they span the same range of categories and sample sizes. The agreement between holdouts is lower in small tables, where each table has fewer held-out responses, but nowhere is the same model reliably on top.") else ""`
+
+:::
 
 Some fits did not converge (@tbl-compute): mostly the nominal model, and a few GPCM and GRM fits. They are kept in every summary. Neither they nor the varying number of tables per model drive the headline comparisons: on the current pass, the medians barely change when non-converged fits are dropped or when the comparison is restricted to the tables where every main model was fit.
 
@@ -705,7 +743,7 @@ if (cache_ok) {
 }
 ```
 
-The results start with the headline: how much each model gains over the binomial 2PL, first as medians over tables, then table by table. They then take that gain apart. Does it come from item slopes or from freer thresholds? How much of it can a few shape parameters recover? After that come three checks against other ways of choosing a model: in-sample criteria (BIC and AIC), absolute fit statistics, and a Rasch-family baseline in place of the binomial 2PL. The section ends with a meta-regression of which table features go with larger gains. Unless it says otherwise, a number is a median over tables of a model's held-out IMV against the binomial 2PL. Positive means the model predicts the held-out responses better than the binomial 2PL; ω_c scores the predicted categories and ω_t the predicted thresholds (see Scores).
+The results start with the headline: how much each model gains over the binomial 2PL, first as medians over tables, then table by table. They then take that gain apart. Does it come from item slopes or from freer thresholds? How much of it can a few shape parameters recover? After that come three checks against other ways of choosing a model: in-sample criteria (BIC and AIC), absolute fit statistics, and a Rasch-family baseline in place of the binomial 2PL. The section ends with a meta-regression of which table features go with larger gains. Unless it says otherwise, a number is a median over tables of a model's held-out IMV against the binomial 2PL. Positive means the model predicts the held-out responses better than the binomial 2PL; ω_c scores the predicted categories and ω_t the predicted thresholds (see Scores). For a sense of scale: in dichotomous IRW data, moving from the 1PL to the 2PL gains about 0.006 [@domingue2024imv], and @kanopka2026imvpoly find that an ω_t of 0.0004 corresponds to moving an item's thresholds by about 0.06 logits.
 
 ### How far up is it worth climbing?
 
@@ -716,7 +754,7 @@ The figures in this section group the models as in @tbl-groups and use the same 
 
 ```{r}
 #| label: fig-allruns
-#| fig-cap: "ω_t or ω_c over tables for every model, against the binomial 2PL: the median (filled point) with its 95% bootstrap interval, the quartiles (open circles) and the 10th and 90th percentiles (ticks). The axis runs from −0.05 to 0.08 on both indices; arrows at its edges mark percentiles beyond it (hover for the value). The buttons choose the index and the order: grouped as in @tbl-groups, or every model sorted by its median on the index shown. Blue: the ladder; red: spurs. In the sorted view, ‡ marks models fit to far fewer tables than the rest, with their number of tables: their medians come from a different, non-random set of tables, so their place in the order is not comparable. Models were not all fit to the same tables (hover a point for the interval and the number of tables), so to compare two models use the pairwise comparisons, which use the same tables."
+#| fig-cap: "ω_t or ω_c over tables for every model, against the binomial 2PL: the median (filled point) with its 95% bootstrap interval, the quartiles (open circles) and the 10th and 90th percentiles (ticks). The axis runs from −0.05 to 0.08 on both indices; arrows at its edges mark percentiles beyond it (hover for the value). The buttons choose the index and the order: grouped as in @tbl-groups, or every model sorted by its median on the index shown. Blue: the ladder; red: spurs. In the sorted view, ‡ marks models fit to far fewer tables than the rest, with their number of tables: their medians come from a different, non-random set of tables, so their place in the order is not comparable. Failed fits are missing; fits that did not converge are included (@tbl-robust shows the medians without them). Models were not all fit to the same tables (hover a point for the interval and the number of tables), so to compare two models use the pairwise comparisons, which use the same tables."
 #| fig-height: 9.5
 #| fig-width: 9
 
@@ -849,6 +887,49 @@ if (cache_ok) {
 :::
 
 `r if (cache_ok) paste0("The means are well above the medians (GPCM: mean ω_t ", f3(g("gpcm", "mean_t")), ", median ", nt("gpcm"), "), because a minority of tables gain a lot. The means in @domingue2026binomial are higher again, on a smaller and different set of tables. Even the best models predict held-out thresholds worse than the binomial 2PL in a fifth of tables: the GRM in ", ng("grm"), ", the GPCM in ", ng("gpcm"), ".") else ""`
+
+### How large and how certain are the key differences?
+
+Medians and win shares say how often one model beats another, not whether the difference is large enough to matter. @tbl-contrasts gives, for six key comparisons, the median difference with a 95% interval that resamples sources (papers or datasets) rather than tables, since some sources contribute several tables; the share of tables where the difference is positive, and where it exceeds 0.006 in either direction (the dichotomous 1PL-to-2PL benchmark above, about the size of the median change in a model's ω_t between two random holdouts); the median on the current pass alone, which drops the earlier pass's tables; and a mean weighted by held-out responses, which answers a different question: how much better the model predicts a randomly chosen response rather than a typical table.
+
+```{r}
+#| label: tbl-contrasts
+#| tbl-cap: "Six key comparisons (second model against the first). Median over tables with a 95% interval from a bootstrap over sources; shares of tables above 0, above 0.006 and below −0.006; the median on the current pass only; and the current-pass mean weighted by held-out responses."
+#| echo: false
+
+if (cache_ok) {
+  src <- read.csv("poly_ladder_data/table_source.csv")
+  kc_pairs <- bind_rows(cache$pairs %>% mutate(run = "new"),
+    if (file.exists("poly_ladder_data/paper434_pairs.rds")) readRDS("poly_ladder_data/paper434_pairs.rds") %>%
+      filter(!table %in% cache$pairs$table) %>% mutate(run = "paper434")) %>% select(table, base, enh, imv_c, imv_t, run)
+  KC <- tribble(~lab, ~base, ~enh,
+    "Binomial 2PL → GPCM", "binom_2pl", "gpcm", "Binomial 2PL → GRM", "binom_2pl", "grm",
+    "Binomial 2PL → nominal", "binom_2pl", "nominal", "PCM → GPCM (item slopes)", "pcm", "gpcm",
+    "GPCM → GRM", "gpcm", "grm", "GRM → nominal", "grm", "nominal")
+  kc_get <- function(b, e) if (b == "binom_2pl") pooled %>% filter(model == e) %>% select(table, run, imv_c, imv_t) else
+    kc_pairs %>% filter(base == b, enh == e) %>% select(table, run, imv_c, imv_t)
+  nsc <- cache$results %>% group_by(table) %>% summarise(n_scored = max(n_scored), .groups = "drop")
+  boot_src <- function(d, v, B = 1000) {
+    d <- d %>% filter(is.finite(.data[[v]])) %>% left_join(src, by = "table") %>% mutate(src = coalesce(src, table))
+    by_src <- split(d[[v]], d$src); set.seed(506)
+    q <- quantile(replicate(B, median(unlist(by_src[sample(length(by_src), replace = TRUE)]))), c(.025, .975))
+    c(med = median(d[[v]]), lo = q[[1]], hi = q[[2]], n = nrow(d), ns = length(by_src))
+  }
+  kc_tab <- bind_rows(lapply(seq_len(nrow(KC)), function(i) bind_rows(lapply(c(ω_t = "imv_t", ω_c = "imv_c"), function(v) {
+    d <- kc_get(KC$base[i], KC$enh[i]); b <- boot_src(d, v); x <- d[[v]][is.finite(d[[v]])]
+    cd <- d %>% filter(run == "new", is.finite(.data[[v]])) %>% left_join(nsc, by = "table")
+    tibble(Comparison = KC$lab[i], Index = names(which(c(ω_t = "imv_t", ω_c = "imv_c") == v)), Tables = b[["n"]], Sources = b[["ns"]],
+           med = b[["med"]], lo = b[["lo"]], hi = b[["hi"]], pos = mean(x > 0), big = mean(x > .006), neg = mean(x < -.006),
+           cur = median(cd[[v]]), wmean = weighted.mean(cd[[v]], cd$n_scored, na.rm = TRUE))
+  }))))
+  kc_tab %>% transmute(Comparison, Index, `Tables (sources)` = paste0(Tables, " (", Sources, ")"),
+                       `Median [95% CI]` = paste0(f4(med), " [", f4(lo), ", ", f4(hi), "]"),
+                       `> 0` = pct(pos), `> 0.006` = pct(big), `< −0.006` = pct(neg),
+                       `Current pass` = f4(cur), `Response-weighted` = f4(wmean)) %>% knitr::kable()
+}
+```
+
+`r if (cache_ok) { k <- function(l, ix, col) kc_tab[[col]][kc_tab$Comparison == l & kc_tab$Index == ix]; paste0("The climb from the binomial 2PL is clearly real: its interval for the GPCM, ", f4(k("Binomial 2PL → GPCM", "ω_t", "lo")), " to ", f4(k("Binomial 2PL → GPCM", "ω_t", "hi")), " on ω_t, is far from zero, and the gain passes 0.006 in ", pct(k("Binomial 2PL → GPCM", "ω_t", "big")), " of tables. The GPCM-to-GRM difference is also reliably above zero on ω_c, but on ω_t it passes 0.006 in either direction in only ", pct(k("GPCM → GRM", "ω_t", "big") + k("GPCM → GRM", "ω_t", "neg")), " of tables: the two are interchangeable for threshold prediction. The current pass alone gives nearly the same medians as the pooled results. The response-weighted means are well above the medians for the climbs from the binomial 2PL (", f4(k("Binomial 2PL → GPCM", "ω_t", "wmean")), " against ", f4(k("Binomial 2PL → GPCM", "ω_t", "med")), " for the GPCM on ω_t): the gains are skewed, and somewhat larger in larger tables, so a randomly chosen response gains more than the typical table does. For the nominal model the two views part ways on ω_c: the typical table loses against the GRM (median ", f4(k("GRM → nominal", "ω_c", "med")), "), but weighted by responses the nominal model gains (", f4(k("GRM → nominal", "ω_c", "wmean")), "), because its gains come in the larger tables (as the meta-regression below also finds).") } else ""`
 
 ### Slopes or thresholds?
 
@@ -1470,6 +1551,37 @@ if (ord_ok) {
 
 ## Computation
 
+::: {.callout-note collapse="true" appearance="simple" title="Expand: which tables enter which analysis"}
+
+```{r}
+#| label: tbl-flow
+#| tbl-cap: "From the sample to each analysis: the number of tables (and items, where the analysis is item-level) behind each result on this page."
+#| echo: false
+
+if (cache_ok) {
+  srcs <- read.csv("poly_ladder_data/table_source.csv")
+  n_new <- n_distinct(pooled$table[pooled$run == "new"])
+  core_n <- range(table(cache$results$model[is.na(cache$results$error) & cache$results$model %in% setdiff(LADDER$model, "binom_2pl")]))
+  tribble(~Step, ~Tables,
+    "Sampled for the current pass", "1,000",
+    "Fit in the current pass (27 failed: see Tables)", format(n_new, big.mark = ","),
+    "Earlier pass only (IRW version 252)", format(n_pooled - n_new, big.mark = ","),
+    "Pooled", paste0(format(n_pooled, big.mark = ","), " from ", format(n_distinct(srcs$src[srcs$table %in% pooled$table]), big.mark = ","), " sources"),
+    "Core models, current pass, per model", paste0(core_n[1], "–", core_n[2]),
+    "BIC and AIC agreement (core models, current pass)", format(n_distinct(pick$table), big.mark = ","),
+    "Second holdout", if (s2_ok) as.character(s2_tab) else "",
+    "Absolute fit statistics (at most 30 fitted items)", as.character(n_distinct(ok$table[is.finite(ok$RMSEA)])),
+    "Meta-regression (per step)", paste0(min(meta$n), "–", max(meta$n)),
+    "Category ordering", if (exists("ord_ok") && ord_ok) paste0(n_distinct(ord$table), " (", format(nrow(ord), big.mark = ","), " items)") else "",
+    "Worked examples", "5"
+  ) %>% knitr::kable()
+}
+```
+
+Of the pooled tables, `r if (cache_ok) { srcs <- read.csv("poly_ladder_data/table_source.csv") %>% filter(table %in% pooled$table); ts <- table(srcs$src); paste0(sum(ts > 1), " sources contribute more than one table (", sum(ts[ts > 1]), " tables, at most ", max(ts), " from one source); the intervals in @tbl-contrasts resample sources to allow for that.") } else ""`
+
+:::
+
 ```{r}
 #| label: tbl-compute
 #| tbl-cap: "Per model: fits that did not converge or failed, and median fitting time."
@@ -1534,7 +1646,7 @@ if (cache_ok) {
   cat(paste0(
 "- **Climbing past the binomial 2PL pays off.** Median ω_c and ω_t against it: GRM ", f4(md("grm", "imv_c")), " and ", f4(md("grm")), ", GPCM ", f4(md("gpcm", "imv_c")), " and ", f4(md("gpcm")), ", nominal ", f4(md("nominal", "imv_c")), " and ", f4(md("nominal")), ". The GPCM beats it on ω_t in ", pct(wn("gpcm")), " of tables. The two indices order the top models differently: the nominal model is ahead of the GPCM on ω_c and behind it on ω_t.\n",
 "- **Slopes or thresholds depends on the index.** Freeing the thresholds gains ", f4(t22$wc[1]), " on ω_c but ", f4(t22$wt[1]), " on ω_t (binomial 2PL to GPCM); freeing the slopes gains about the same on both (", f4(t22$wc[4]), " and ", f4(t22$wt[4]), ", PCM to GPCM). So on ω_t item slopes and free thresholds are worth amounts of similar size, and a one-slope model with free thresholds only matches the binomial 2PL (PCM ", f4(md("pcm")), "); on ω_c free thresholds are worth more, and the PCM beats the binomial 2PL by ", f4(md("pcm", "imv_c")), ". Item slopes help in ", pct(min(sw, na.rm = TRUE)), " to ", pct(max(sw, na.rm = TRUE)), " of tables on ω_t.\n",
-"- **Most of the GPCM's gain needs only a few shape parameters.** Item dispersion recovers ", pct(shares[["s_inu"]]), " of the GPCM's median ω_t gain and item dispersion plus skew ", pct(shares[["s_inl"]]), "; on ω_c, ", pct(shares_c[["s_inu"]]), " and ", pct(shares_c[["s_inl"]]), ". That is with far fewer parameters than the GPCM at large K.\n",
+"- **Most of the GPCM's gain needs only a few shape parameters.** Item dispersion recovers ", pct(shares[["s_inu"]]), " of the GPCM's median ω_t gain and item dispersion plus skew ", pct(shares[["s_inl"]]), "; on ω_c, ", pct(shares_c[["s_inu"]]), " and ", pct(shares_c[["s_inl"]]), ". That is with far fewer parameters than the GPCM at large K; at K = 4, item dispersion and skew make the binomial exactly the GPCM.\n",
 "- **The GRM and the GPCM predict almost equally well.** The GRM comes out ahead on ω_c in ", pct(g_gr[["win"]]), " of tables, but the median differences, ", f4(g_gr[["med"]]), " on ω_c and ", f4(g_gr_t[["med"]]), " on ω_t, are small beside either model's gain over the binomial 2PL. Kanopka and Domingue (2026) found the same on 1,568 IRW tables: 0.0057 and 0.0004.\n",
 "- **Dropping the category order does not pay on average.** The nominal model beats the GRM on ω_c in ", pct(n_gr[["win"]]), " of tables (median ", f4(n_gr[["med"]]), "). Where it does gain, it is on items whose category slopes are out of order: it wins on ", o_dis("disordered"), " of disordered items against ", o_dis("ordered"), " of ordered ones. Items that run backwards are handled by the GRM through a negative slope.\n",
 "- **In-sample criteria and held-out prediction often disagree.** BIC picks the same model as ω_t in ", pct(agree_bic), " of tables and as ω_c in ", pct(agree_bic_c), " (AIC: ", pct(agree_aic), " and ", pct(agree_aic_c), ")", if (s2_ok) paste0(". That should be read against how often ω_t agrees with itself: on a second random holdout, the same model comes out on top in only ", pct(mean(s2_top$same)), " of tables. The best model typically leads the second-best by ", f4(s2_gap), " in ω_t, while a model's ω_t moves by ", f4(s2_noise), " between holdouts, so which model comes first is mostly noise") else "", ".\n",
@@ -1547,7 +1659,20 @@ if (cache_ok) {
 
 ## Code
 
-Everything on this page is produced by the scripts below, in `vignettes/` on the [`vignette/poly-ladder` branch](https://github.com/datapages/irw/tree/vignette/poly-ladder/vignettes) of datapages/irw. Per-table results are in `vignettes/poly_ladder_data/`; the IRW data themselves are fetched, not stored.
+Everything on this page is produced by the scripts below, in `vignettes/` on the [`vignette/poly-ladder` branch](https://github.com/datapages/irw/tree/vignette/poly-ladder/vignettes) of datapages/irw. Per-table results are in `vignettes/poly_ladder_data/`; the IRW data themselves are fetched, not stored. Two tidy files hold every number the figures are built from: [`poly_ladder_pooled.csv`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_data/poly_ladder_pooled.csv) (one row per table and model, every pass, with the pass it comes from) and [`poly_ladder_current.csv`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_data/poly_ladder_current.csv) (the current pass, with fit status, in-sample criteria and absolute fit).
+
+```{r}
+#| label: write-tidy
+#| echo: false
+
+if (cache_ok) {
+  write.csv(pooled %>% select(any_of(c("table", "run", "model", "K", "imv_c", "imv_t"))) %>% arrange(table, model),
+            "poly_ladder_data/poly_ladder_pooled.csv", row.names = FALSE)
+  write.csv(cache$results %>% select(any_of(c("table", "K", "N", "ni_fit", "n_train", "n_scored", "model", "error", "converged",
+            "logLik", "npar", "AIC", "BIC", "imv_c", "imv_t", "imv_c_pcm", "imv_t_pcm", "RMSEA", "CFI", "sx2_misfit"))) %>%
+            arrange(table, model), "poly_ladder_data/poly_ladder_current.csv", row.names = FALSE)
+}
+```
 
 | Script | What it does |
 |---|---|

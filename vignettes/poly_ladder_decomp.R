@@ -17,6 +17,11 @@
 # Each model uses its own EAP theta, so the link part also carries differences
 # in person estimates between the 2PL and the reference.
 #
+# Also (feedback on #507): held-out predictions that integrate over each
+# person's posterior ability instead of plugging in the EAP, for the same four
+# models, with log scores and IMVs by the number of training answers the person
+# gave (res_int, by_nobs).
+#
 # Same training/held-out split as the main run (prep_table). A random 200 of the
 # tables the main pass fit (seed 506), unless DECOMP_N says otherwise.
 # Output: poly_ladder_data/fits_decomp/<table>.rds
@@ -33,15 +38,37 @@ kl_bern <- function(p, q) {
 }
 ll <- function(x, P) log(pmax(P[cbind(seq_along(x), x + 1L)], 1e-12))
 
+# Held-out category probabilities averaged over each person's posterior
+# (standard-normal prior on a quadrature grid, training responses on the fitted items).
+held_out_int <- function(mod, train, cells, K, keep, grid = seq(-6, 6, length = 61)) {
+  tr <- train[, keep, drop = FALSE]
+  PT <- lapply(seq_along(keep), function(jj) probtrace(extract.item(mod, jj), matrix(grid)))
+  ll <- matrix(dnorm(grid, log = TRUE), nrow(tr), length(grid), byrow = TRUE)
+  for (jj in seq_along(keep)) {
+    x <- tr[, jj]; o <- !is.na(x); if (!any(o)) next
+    ll[o, ] <- ll[o, ] + t(log(pmax(PT[[jj]][, x[o] + 1, drop = FALSE], 1e-300)))
+  }
+  w <- exp(ll - apply(ll, 1, max)); w <- w / rowSums(w)
+  P <- matrix(NA_real_, nrow(cells), K)
+  for (jj in seq_along(keep)) {
+    r <- which(cells[, 2] == keep[jj]); if (!length(r)) next
+    if (ncol(PT[[jj]]) == K) P[r, ] <- w[cells[r, 1], , drop = FALSE] %*% PT[[jj]]
+  }
+  P
+}
+
 one <- function(tab) {
   d <- prep_table(tab, CACHE_DIR); keep <- full_K(d$train, d$K)
   tr <- d$train[, keep, drop = FALSE]; m <- d$K - 1L
-  probs <- list(); secs <- c()
+  probs <- list(); probs_int <- list(); secs <- c()
   for (id in c("binom_2pl", REFS)) {
     t0 <- Sys.time()
     fit <- tryCatch(LADDER[[id]]$fit(tr, d$K, CI), error = function(e) NULL)
     secs[id] <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
-    if (!is.null(fit)) probs[[id]] <- tryCatch(held_out(fit, d$train, d$cells, d$K, keep), error = function(e) NULL)
+    if (!is.null(fit)) {
+      probs[[id]] <- tryCatch(held_out(fit, d$train, d$cells, d$K, keep), error = function(e) NULL)
+      probs_int[[id]] <- tryCatch(held_out_int(fit, d$train, d$cells, d$K, keep), error = function(e) NULL)
+    }
   }
   stopifnot("binom_2pl" %in% names(probs))
   ok <- d$cells[, 2] %in% keep & Reduce(`&`, lapply(probs, complete.cases))
@@ -73,7 +100,28 @@ one <- function(tab) {
     data.frame(item = item, ref = r, s = ll(x, Pr) - ll(x, Pm), l = ll(x, Pm) - ll(x, P2)) %>%
       dplyr::group_by(item, ref) %>% dplyr::summarise(n = dplyr::n(), structural = mean(s), link = mean(l), .groups = "drop")
   }))
-  list(res = dplyr::bind_rows(rows), items = cbind(table = tab, items))
+  # plug-in EAP against posterior-integrated predictions
+  mods <- intersect(names(probs), names(probs_int))
+  ok2 <- d$cells[, 2] %in% keep & Reduce(`&`, lapply(c(probs[mods], probs_int[mods]), complete.cases))
+  x2 <- d$x[ok2]; it2 <- d$item[ok2]
+  nobs <- rowSums(!is.na(d$train[, keep, drop = FALSE]))[d$cells[ok2, 1]]
+  band <- cut(nobs, c(0, 3, 6, 12, Inf), labels = c("1-3", "4-6", "7-12", "13+"))
+  res_int <- dplyr::bind_rows(lapply(mods, function(id) {
+    Pp <- probs[[id]][ok2, , drop = FALSE]; Pi <- probs_int[[id]][ok2, , drop = FALSE]
+    sp <- imv_by_item(x2, it2, Pp, Pi, d$K)
+    out <- data.frame(table = tab, model = id, n_cells = sum(ok2), ll_plugin = mean(ll(x2, Pp)), ll_int = mean(ll(x2, Pi)),
+                      imv_c_int_vs_plugin = sp[["imv_c"]], imv_t_int_vs_plugin = sp[["imv_t"]])
+    if (id != "binom_2pl" && "binom_2pl" %in% mods) {
+      a <- imv_by_item(x2, it2, probs$binom_2pl[ok2, , drop = FALSE], Pp, d$K)
+      b <- imv_by_item(x2, it2, probs_int$binom_2pl[ok2, , drop = FALSE], Pi, d$K)
+      out$imv_c_plugin <- a[["imv_c"]]; out$imv_t_plugin <- a[["imv_t"]]; out$imv_c_int <- b[["imv_c"]]; out$imv_t_int <- b[["imv_t"]]
+    }
+    out
+  }))
+  by_nobs <- dplyr::bind_rows(lapply(mods, function(id) data.frame(table = tab, model = id, band = band,
+      lp = ll(x2, probs[[id]][ok2, , drop = FALSE]), li = ll(x2, probs_int[[id]][ok2, , drop = FALSE])) %>%
+    dplyr::group_by(table, model, band) %>% dplyr::summarise(n = dplyr::n(), ll_plugin = mean(lp), ll_int = mean(li), .groups = "drop")))
+  list(res = dplyr::bind_rows(rows), items = cbind(table = tab, items), res_int = res_int, by_nobs = by_nobs)
 }
 
 all_tabs <- sub("\\.rds$", "", list.files("poly_ladder_data/fits", "\\.rds$"))
