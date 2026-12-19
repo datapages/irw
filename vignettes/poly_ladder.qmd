@@ -1384,7 +1384,7 @@ if (ex_ok) { e <- ex$liu_2024_teacher_grit; ak <- e$pars$nominal[, grepl("^ak", 
     labs(x = "Category", y = "Nominal-model category slope") }
 ```
 
-`r if (ex_ok) { e <- ex$liu_2024_teacher_grit; ak <- e$pars$nominal[, grepl("^ak", colnames(e$pars$nominal))]; z0 <- e$marg$p[e$marg$model == "observed" & e$marg$k == 0]; paste0("Eight grit items (", ex$liu_2024_teacher_grit$N, " teachers), five categories. The figure shows the nominal model's category slopes, one line per item. In an ordered item they rise from left to right. Here the lowest category, 0, sits above categories 1 to 3 on every item, and above the top category on ", sum(ak[, ncol(ak)] < 0), " of the ", nrow(ak), ": the people who pick it look more like those at the top of the scale than like those just above the bottom. Few people use it (", pct(min(z0)), " to ", pct(max(z0)), " of answers per item), so it may be a coding or response-style issue, which we have not checked against the source. The nominal model can fit this and gains a lot on ω_c (", f3(ex_imv("liu_2024_teacher_grit", "nominal", "imv_c")), "), though hardly at all on ω_t (", f3(ex_imv("liu_2024_teacher_grit", "nominal", "imv_t")), "). The GPCM and GRM cannot; they answer with extreme slopes (", sprintf("%.1f", max(abs(ex$liu_2024_teacher_grit$pars$gpcm[, "a1"]))), " for one GPCM item) and lose to the binomial 2PL on held-out data.") } else ""`
+`r if (ex_ok) { e <- ex$liu_2024_teacher_grit; ak <- e$pars$nominal[, grepl("^ak", colnames(e$pars$nominal))]; z0 <- e$marg$p[e$marg$model == "observed" & e$marg$k == 0]; paste0("Eight grit items (", ex$liu_2024_teacher_grit$N, " teachers), five categories. The figure shows the nominal model's category slopes, one line per item. In an ordered item they rise from left to right. Here the lowest category, 0, sits above categories 1 to 3 on every item, and above the top category on ", sum(ak[, ncol(ak)] < 0), " of the ", nrow(ak), ": the people who pick it look more like those at the top of the scale than like those just above the bottom. Few people use it (", pct(min(z0)), " to ", pct(max(z0)), " of answers per item), so it may be a coding or response-style issue; the source file has no value labels for these items, so the coding cannot be checked there. The nominal model can fit this and gains a lot on ω_c (", f3(ex_imv("liu_2024_teacher_grit", "nominal", "imv_c")), "), though hardly at all on ω_t (", f3(ex_imv("liu_2024_teacher_grit", "nominal", "imv_t")), "). The GPCM and GRM cannot; they answer with extreme slopes (", sprintf("%.1f", max(abs(ex$liu_2024_teacher_grit$pars$gpcm[, "a1"]))), " for one GPCM item) and lose to the binomial 2PL on held-out data.") } else ""`
 
 ```{r}
 #| echo: false
@@ -1548,6 +1548,32 @@ if (ord_ok) {
 ```
 
 `r if (ord_ok) { g <- function(cl, f) f(ord[ord$class == cl, ]); paste0("Over ", n_distinct(ord$table), " tables and ", format(nrow(ord), big.mark = ","), " items, ", pct(mean(ord$class == "disordered")), " of items are disordered and ", pct(mean(ord$class == "reversed")), " reversed; ", pct(mean(ord_tab$O5 < 0)), " of tables have a negative mean Index 5. The nominal model predicts the chosen category better than the GRM (ω_c > 0) on ", g("disordered", function(d) pct(mean(d$imv_c > 0, na.rm = TRUE))), " of disordered items, against ", g("ordered", function(d) pct(mean(d$imv_c > 0, na.rm = TRUE))), " of ordered and ", g("reversed", function(d) pct(mean(d$imv_c > 0, na.rm = TRUE))), " of reversed items. On ω_t its median gain is close to zero in every group. Across tables, the share of disordered items correlates ", round(cor(ord_tab$dis, ord_tab$c, use = "complete.obs"), 2), " with the nominal model's ω_c gain.") } else ""`
+
+Disordered categories are also often sparse ones, and a rarely used category is where the nominal model's extra parameters could be fitting noise. @tbl-order-reg compares items within the same table, with and without controls for the share of training responses in the item's least-used category and for the number of held-out responses.
+
+```{r}
+#| label: tbl-order-reg
+#| tbl-cap: "Item-level regression of the nominal model's gain over the GRM (× 1,000) on the item's ordering class (against ordered items), with table fixed effects; standard errors clustered by table. The controls are the log share of training responses in the least-used category and the log number of held-out responses."
+#| echo: false
+
+ordreg_ok <- ord_ok && file.exists("poly_ladder_data/catshare.csv")
+if (ordreg_ok) {
+  od <- ord %>% inner_join(read.csv("poly_ladder_data/catshare.csv") %>% select(table, item, min_share), by = c("table", "item")) %>%
+    filter(min_share > 0) %>% mutate(class = factor(class, c("ordered", "reversed", "disordered")))
+  oreg <- function(v, ctrl) {
+    od$y <- 1000 * od[[v]]; f <- if (ctrl) y ~ class + log(min_share) + log(n_held) + factor(table) else y ~ class + factor(table)
+    m <- lm(f, od[is.finite(od$y), ]); V <- sandwich::vcovCL(m, cluster = ~table)
+    k <- c("classreversed", "classdisordered", "log(min_share)", "log(n_held)")
+    sapply(k, function(x) if (x %in% names(coef(m))) sprintf("%.1f (%.1f)", coef(m)[[x]], sqrt(V[x, x])) else "")
+  }
+  ordreg <- tibble(Term = c("Reversed", "Disordered", "Log least-used share", "Log held-out responses"),
+                   `ω_c` = oreg("imv_c", FALSE), `ω_c, controls` = oreg("imv_c", TRUE),
+                   `ω_t` = oreg("imv_t", FALSE), `ω_t, controls` = oreg("imv_t", TRUE))
+  knitr::kable(ordreg)
+}
+```
+
+`r if (ordreg_ok) paste0("Over ", format(nrow(od), big.mark = ","), " items in ", n_distinct(od$table), " tables, disordered items gain more from the nominal model on ω_c than ordered items in the same table, and the gap is unchanged when the controls are added (", ordreg[["ω_c"]][2], " without and ", ordreg[["ω_c, controls"]][2], " with). Sparse categories do not explain it. On ω_t there is no difference by class; there the nominal model gains more on items whose least-used category is rarer (", ordreg[["ω_t, controls"]][3], " per unit of log share). How stable the classification itself is under resampling is being checked on 100 tables.") else ""`
 
 ## Computation
 
