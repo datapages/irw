@@ -1,0 +1,206 @@
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const css=n=>{const v=getComputedStyle(document.querySelector('.sl')||document.body).getPropertyValue(n).trim();const m=v.match(/^light-dark\(\s*([^,]+),/);return m?m[1].trim():v};
+const CAT=['#378ADD','#1D9E75','#D85A30','#7F77DD','#BA7517','#D4537E','#639922','#888780','#2a9db0','#a0522d'];
+
+/* ---------- math ---------- */
+const lfact=[0];for(let i=1;i<30;i++)lfact[i]=lfact[i-1]+Math.log(i);
+const lchoose=(m,k)=>lfact[m]-lfact[k]-lfact[m-k];
+const dot=(u,v)=>u.reduce((s,x,i)=>s+x*v[i],0);
+function opoly(m){const x=[...Array(m+1).keys()],c=m/2,B=[];
+ for(let d=0;d<=m;d++){let v=x.map(t=>(t-c)**d);for(const u of B){const p=dot(v,u);v=v.map((t,i)=>t-p*u[i])}const n=Math.sqrt(dot(v,v));B.push(v.map(t=>t/n))}return B}
+// shape vector s = [s2, s3, ..., sm]; form 'add' or 'cmb' (s2 then = nu multiplier)
+function logw(m,s,form){const B=opoly(m);return [...Array(m+1).keys()].map(k=>{
+ let l=form==='cmb'?s[0]*lchoose(m,k):lchoose(m,k)+(m>=2?s[0]*B[2][k]:0);
+ for(let d=3;d<=m;d++)l+=(s[d-2]||0)*B[d][k];return l})}
+function crf(lw,a,b,th){const z=lw.map((l,k)=>l+k*(a*th-b)),mx=Math.max(...z),e=z.map(t=>Math.exp(t-mx)),S=e.reduce((p,q)=>p+q);return e.map(t=>t/S)}
+const thresholds=(lw,a,b)=>lw.slice(1).map((l,i)=>(b-(l-lw[i]))/a);
+const TH=[...Array(161).keys()].map(i=>-4+i*0.05);
+const PHI=TH.map(t=>Math.exp(-t*t/2));const PS=PHI.reduce((p,q)=>p+q);
+function kl(P,Q){let s=0;TH.forEach((t,i)=>{const p=P[i],q=Q[i];let v=0;p.forEach((x,k)=>{if(x>1e-12)v+=x*Math.log(x/Math.max(q[k],1e-12))});s+=PHI[i]*v});return s/PS}
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const rnorm=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd());
+
+/* ---------- models ---------- */
+// modes for [nu, lam, rest]: 0 binomial, 'c' shared, 'i' item
+const MODELS=[
+ {id:'binom_2pl',nm:'Binom 2PL',col:0,row:0,md:[0,0,0]},
+ {id:'s_cnu',nm:'Shared ν',col:1,row:0,md:['c',0,0]},
+ {id:'s_cnl',nm:'Shared ν, λ',col:2,row:0,md:['c','c',0]},
+ {id:'grsm',nm:'GRSM',col:3,row:0,md:['c','c','c'],sub:'generalized rating scale'},
+ {id:'s_inu_cl',nm:'Item ν, shared λ',col:2,row:1,md:['i','c',0]},
+ {id:'s_inu',nm:'Item ν',col:1,row:2,md:['i',0,0]},
+ {id:'s_inl',nm:'Item ν, λ',col:2,row:2,md:['i','i',0]},
+ {id:'gpcm',nm:'GPCM',col:3,row:2,md:['i','i','i']}];
+const SA={binom_2pl:'sa_binom',s_cnu:'sa_cnu',s_cnl:'sa_cnl',grsm:'sa_grsm',s_inu_cl:'sa_inu_cl',s_inu:'sa_inu',s_inl:'sa_inl',gpcm:'gpcm_eqa'};
+const SAINV=Object.fromEntries(Object.entries(SA).map(([k,v])=>[v,k]));
+let slope='item';
+const EXTRA=[{id:'grm',nm:'GRM'},{id:'grm_eqa',nm:'GRM, shared a'},{id:'cmb_inu',nm:'Item ν, CMB form'},...MODELS.map(m=>({id:SA[m.id],nm:(m.id==='binom_2pl'?'Binomial':m.nm)+', shared a'})),{id:'grsm_cum',nm:'Graded rating scale (cumulative)'}];
+function nparams(md,J,K,sh){const m=K-1,nshape=[1,m>=3?1:0,Math.max(0,m-3)];let p=sh?J+1:2*J;
+ md.forEach((x,i)=>{if(x==='c')p+=nshape[i];if(x==='i')p+=J*nshape[i]});return p}
+function pformula(md,K,sh){const m=K-1,ns=[1,m>=3?1:0,Math.max(0,m-3)];let i=0,c=0;md.forEach((x,d)=>{if(x==='i')i+=ns[d];if(x==='c')c+=ns[d]});if(sh)c+=1;
+ return `${(sh?1:2)+i}J${c?' + '+c:''}`}
+
+/* ---------- results ---------- */
+let RES=[],idx='imv_c',kf='all',selDs=null;
+const med=a=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2};
+let common=true,COMMON=null;
+let PEND=new Set();
+let NEWM=new Set();function setCommon(){const cnt={},by={};RES.forEach(r=>{if(r.src==='new'){NEWM.add(r.model);return}cnt[r.model]=(cnt[r.model]||0)+1;(by[r.dataset]=by[r.dataset]||new Set()).add(r.model)});const mx=Math.max(...Object.values(cnt));const full=Object.keys(cnt).filter(m=>cnt[m]>=0.8*mx);PEND=new Set();COMMON=new Set(Object.keys(by).filter(d=>full.every(m=>by[d].has(m))));$('dsN').textContent=`${COMMON.size} of ${Object.keys(by).length} datasets have every main model`+(PEND.size?`; ${PEND.size} model${PEND.size>1?'s':''} still running (shown under “all available”)`:'')}
+const NBINS={'all':[0,Infinity],'< 500':[0,500],'500–1,000':[500,1000],'1,000–3,000':[1000,3000],'3,000+':[3000,Infinity]};let nf='all';const nOK=r=>{const b=NBINS[nf];return r.N>=b[0]&&r.N<b[1]};
+const rows=id=>(common&&PEND.has(id))?[]:RES.filter(r=>r.model===id&&(kf==='all'||r.K==kf)&&nOK(r)&&(NEWM.has(id)||!common||!COMMON||COMMON.has(r.dataset)));
+const f3=x=>isNaN(x)?'–':x.toFixed(3);
+
+/* ---------- map ---------- */
+let selModel='s_inu';
+function chipsFor(md){const L=['ν','λ','rest'];return md.map((x,i)=>`<span class="chip ${x==='i'?'i':x==='c'?'c':'z'}">${L[i]} ${x==='i'?'item':x==='c'?'shared':'binomial'}</span>`).join('')}
+function drawMap(){
+ const J=Math.max(2,+$('J').value||20),K=Math.min(10,Math.max(3,+$('K').value||5));
+ $('pnote').textContent=K===3?'K = 3: only ν exists, so λ rungs collapse onto ν rungs.':K===4?'K = 4: item ν, λ is the GPCM.':'';
+ const hd=['','No shape (binomial)','Dispersion ν','ν and skew λ','All m − 1 shape terms'];
+ let h=hd.map(t=>`<div class="hd">${t}</div>`).join('');
+ const rl=['Shared across items','Mixed','Item-specific'];
+ const at=(r,c)=>MODELS.find(m=>m.row===r&&m.col===c);const LAD=new Set(['binom_2pl','sa_binom','s_cnu','s_inu','s_inl','gpcm','nominal']);
+ for(let r=0;r<3;r++){h+=`<div class="rh">${rl[r]}</div>`;
+  for(let c=0;c<4;c++){const m=at(r,c);
+   if(c===0&&r>0)continue;
+   if(!m){h+='<div class="empty"></div>';continue}
+   const sh=slope==='shared',mid=sh?SA[m.id]:m.id,base=mid==='binom_2pl';
+   const rr=rows(mid),have=base||rr.length;
+   const vc=base?'0 (baseline)':have?`<b>${f3(med(rr.map(x=>x.imv_c)))}</b> ω<sub>c</sub> · ${f3(med(rr.map(x=>x.imv_t)))} ω<sub>t</sub>`:'<span class="pd">running</span>';
+   h+=`<button class="cell ${LAD.has(mid)?'lad':'spur'}${m.id==='binom_2pl'?' binom':''}${m.id===selModel?' sel':''}" data-m="${m.id}"><span class="nm">${sh?(base?'Binomial':m.nm)+', shared a':m.nm}</span>${m.sub?`<span class="ps">${m.sub}</span>`:''}<span class="chips"><span class="chip ${sh?'c':'i'}">a ${sh?'shared':'item'}</span>${chipsFor(m.md)}</span><span class="ps">${pformula(m.md,K,sh)} params = ${nparams(m.md,J,K,sh)}</span><span class="rs">${vc}</span></button>`}}
+ const OFF=[['Top of the ladder',['nominal']],['Cumulative (graded)',['grm','grm_eqa','grsm_cum']],['Sequential and tree',['tutz','tree']],['Other threshold shapes',['cmb_inu']],['Other binomial links',['binom_1pl_cll','np_spline']],['Linear factor model',['linfa']]];
+ const PX={nominal:'2(K − 1)J',grm:'KJ',grm_eqa:'(K − 1)J + 1',grsm_cum:'2J + K − 2',tutz:'KJ',tree:'KJ',cmb_inu:'3J',binom_1pl_cll:'J + 1',np_spline:'—',linfa:'3J'};
+ let x='<div class="offhd">Outside the grid</div><div class="off">';
+ OFF.forEach(([g,ids])=>{const cards=ids.map(id=>{const rr=rows(id);if(!rr.length&&!RES.some(r=>r.model===id))return '';
+  const vc=rr.length?`<b>${f3(med(rr.map(q=>q.imv_c)))}</b> ω<sub>c</sub> · ${f3(med(rr.map(q=>q.imv_t)))} ω<sub>t</sub> <span class="ps">(${rr.length} tables)</span>`:'<span class="pd">no tables in this selection</span>';
+  return `<div class="cell xcell ${LAD.has(id)?'lad':'spur'}"><span class="nm">${RNAME[id]||id}</span><span class="ps">${PX[id]||'—'} params</span><span class="rs">${vc}</span></div>`}).join('');
+  if(cards)x+=`<div class="offg"><div class="offgl">${g}</div><div class="offc">${cards}</div></div>`});
+ $('map').innerHTML=h;$('mapOff').innerHTML=x+'</div>';
+ $('map').querySelectorAll('.cell').forEach(b=>b.onclick=()=>{selModel=b.dataset.m;drawMap();drawB();$('thrB').scrollIntoView({behavior:'smooth',block:'center'})});
+}
+$('J').oninput=drawMap;$('K').oninput=drawMap;
+$('slI').onclick=()=>{slope='item';$('slI').classList.add('on');$('slS').classList.remove('on');drawMap()};
+$('slS').onclick=()=>{slope='shared';$('slS').classList.add('on');$('slI').classList.remove('on');drawMap()};
+
+/* ---------- widget A ---------- */
+let KA=5,formA='add',chCrf,chErf;
+function kButtons(el,vals,cur,cb){el.innerHTML=vals.map(v=>`<button data-k="${v}" class="${v==cur?'on':''}">${v}</button>`).join('');el.querySelectorAll('button').forEach(b=>b.onclick=()=>cb(b.dataset.k))}
+function mkChart(el){return new Chart(el,{type:'line',data:{datasets:[]},options:{animation:false,responsive:true,maintainAspectRatio:false,parsing:false,
+ plugins:{legend:{display:false},tooltip:{enabled:false}},elements:{point:{radius:0}},
+ scales:{x:{type:'linear',min:-4,max:4,ticks:{stepSize:2,color:css('--mut')},grid:{color:css('--line')},title:{display:true,text:'θ',color:css('--mut')}},
+ y:{min:0,ticks:{color:css('--mut')},grid:{color:css('--line')}}}}})}
+function drawA(){
+ const a=+$('a').value,b=+$('b').value,nu=+$('nu').value,lam=+$('lam').value,m=KA-1;
+ ['a','b','nu','lam'].forEach(k=>$(k+'-v').textContent=(+$(k).value).toFixed(2));
+ const s=[nu,lam];const lw=logw(m,s,formA),l0=logw(m,formA==='cmb'?[1,0]:[0,0],formA);
+ const P=TH.map(t=>crf(lw,a,b,t)),P0=TH.map(t=>crf(l0,a,b,t));
+ const ds=[];for(let k=0;k<=m;k++){ds.push({data:TH.map((t,i)=>({x:t,y:P[i][k]})),borderColor:CAT[k],borderWidth:2});ds.push({data:TH.map((t,i)=>({x:t,y:P0[i][k]})),borderColor:CAT[k]+'88',borderWidth:1.2,borderDash:[4,3]})}
+ chCrf.data.datasets=ds;chCrf.options.scales.y.max=1;chCrf.update();
+ const E=P.map(p=>p.reduce((s,x,k)=>s+k*x,0)),E0=P0.map(p=>p.reduce((s,x,k)=>s+k*x,0));
+ chErf.data.datasets=[{data:TH.map((t,i)=>({x:t,y:E[i]})),borderColor:css('--acc'),borderWidth:2.2},{data:TH.map((t,i)=>({x:t,y:E0[i]})),borderColor:css('--mut'),borderWidth:1.3,borderDash:[4,3]}];
+ chErf.options.scales.y.max=m;chErf.update();
+ const t1=thresholds(lw,a,b),t0=thresholds(l0,a,b);
+ stripSvg($('thrA'),[{lab:'binomial',t:t0,true:true},{lab:'this item',t:t1}],null);
+ const g=t1.slice(1).map((x,i)=>x-t1[i]);const g0=t0.slice(1).map((x,i)=>x-t0[i]);
+ const ord=g.every(x=>x>0);
+ $('statsA').innerHTML=`<span>Threshold gaps: <b>${g.map(x=>x.toFixed(2)).join(', ')||'–'}</b></span><span>Binomial gaps: <b>${g0.map(x=>x.toFixed(2)).join(', ')||'–'}</b></span><span>Gap asymmetry (first ÷ last): <b>${g.length>1?(g[0]/g[g.length-1]).toFixed(2):'–'}</b></span><span>Thresholds ordered: <b>${ord?'yes':'no'}</b></span>`;
+ $('formNote').textContent=formA==='cmb'?'CMB: log-weights ν·log C(m,k) + λ·q₃(k). ν = 1 is the binomial; ν > 1 spreads thresholds, ν < 1 squeezes them, ν = 0 stacks them.':'Ladder form: log C(m,k) + ν·q₂(k) + λ·q₃(k). ν = λ = 0 is the binomial. Negative ν spreads thresholds, positive ν squeezes them.'+(KA===3?' At K = 3, q₃ is zero, so λ does nothing.':'');
+}
+function stripSvg(el,rowsD,kls){
+ const W=el.clientWidth,H=el.clientHeight,L=W<420?70:92,R=kls?64:14,T=10,Bm=26,n=rowsD.length,rh=(H-T-Bm)/n;
+ const lo=-4,hi=4,X=v=>L+(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*(W-L-R);
+ let s=`<svg viewBox="0 0 ${W} ${H}">`;
+ for(let x=lo;x<=hi;x+=2)s+=`<line x1="${X(x)}" x2="${X(x)}" y1="${T}" y2="${H-Bm}" stroke="var(--line)"/><text x="${X(x)}" y="${H-8}" text-anchor="middle">${x}</text>`;
+ rowsD.forEach((r,i)=>{const y=T+rh*(i+.5);
+  s+=`<text x="${L-8}" y="${y+4}" text-anchor="end">${r.lab}</text><line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="2 3"/>`;
+  if(r.tr)r.tr.forEach((t,k)=>s+=`<circle cx="${X(t)}" cy="${y}" r="6.5" fill="none" stroke="var(--mut)" stroke-width="1.4"/>`);
+  if(!r.true)s+=`<polyline points="${r.t.map(t=>X(t)+','+y).join(' ')}" fill="none" stroke="${r.col||'var(--acc)'}" stroke-width="2"/>`;
+  r.t.forEach((t,k)=>s+=r.true?`<circle cx="${X(t)}" cy="${y}" r="5" fill="none" stroke="var(--mut)" stroke-width="1.5"/>`:`<circle cx="${X(t)}" cy="${y}" r="4.2" fill="${r.col||'var(--acc)'}"/>`);
+  if(kls)s+=`<text x="${W-6}" y="${y+4}" text-anchor="end" style="fill:var(--ink)">${kls[i].toFixed(3)}</text>`});
+ if(kls)s+=`<text x="${W-6}" y="${T+2}" text-anchor="end" dominant-baseline="hanging">KL</text>`;
+ el.innerHTML=s+'</svg>';
+}
+['a','b','nu','lam'].forEach(k=>$(k).oninput=drawA);
+$('resetA').onclick=()=>{$('nu').value=formA==='cmb'?1:0;$('lam').value=0;drawA()};
+$('fAdd').onclick=()=>{formA='add';$('fAdd').classList.add('on');$('fCmb').classList.remove('on');$('nu').min=-3;$('nu').max=3;$('nu').value=-0.8;drawA()};
+$('fCmb').onclick=()=>{formA='cmb';$('fCmb').classList.add('on');$('fAdd').classList.remove('on');$('nu').min=0;$('nu').max=3;$('nu').value=1.5;drawA()};
+const setKA=k=>{KA=+k;kButtons($('kA'),[3,4,5,6,7],KA,setKA);drawA()};
+
+/* ---------- widget B ---------- */
+let KB=5,flip=false,ITEMS=[];
+function makeItems(){ITEMS=[...Array(5)].map(()=>({a:0.8+rnd()*1.2,b:-1.2+rnd()*2.4,s:[-0.5+0.45*rnorm(),0.35*rnorm(),...[...Array(8)].map(()=>0.2*rnorm())]}))}
+function drawB(){
+ const md=(MODELS.find(m=>m.id===selModel)||MODELS[0]).md,m=KB-1,nsh=m-1;
+ $('mB').innerHTML='<span class="l">Model</span>'+MODELS.map(x=>`<button data-m="${x.id}" class="${x.id===selModel?'on':''}">${x.nm}</button>`).join('');
+ $('mB').querySelectorAll('button').forEach(b=>b.onclick=()=>{selModel=b.dataset.m;drawMap();drawB()});
+ const S=ITEMS.map((it,j)=>it.s.slice(0,nsh).map((v,d)=>d===1&&j===2&&flip?-v:v));
+ const mode=d=>d===0?md[0]:d===1?md[1]:md[2];
+ const avg=d=>S.reduce((p,s)=>p+s[d],0)/S.length;
+ const rowsD=[],kls=[];
+ ITEMS.forEach((it,j)=>{
+  const st=S[j],sm=st.map((v,d)=>mode(d)==='i'?v:mode(d)==='c'?avg(d):0);
+  const lt=logw(m,st,'add'),lm=logw(m,sm,'add');
+  rowsD.push({lab:`item ${j+1}${j===2&&flip?' (flipped)':''}`,t:thresholds(lm,it.a,it.b),tr:thresholds(lt,it.a,it.b),col:md.includes('i')?'var(--item)':md.includes('c')?'var(--shared)':'var(--acc)'});
+  kls.push(kl(TH.map(t=>crf(lt,it.a,it.b,t)),TH.map(t=>crf(lm,it.a,it.b,t))))});
+ stripSvg($('thrB'),rowsD,kls);
+ const tot=kls.reduce((p,q)=>p+q,0);
+ $('statsB').innerHTML=`<span>Mean mismatch: <b>${(tot/5).toFixed(4)}</b> nats</span><span>Free shape parameters at J = 5: <b>${nparams(md,5,KB)-10}</b></span><span>Item 3 λ: <b>${S[2][1]!==undefined?S[2][1].toFixed(2):'–'}</b>, other items’ mean λ: <b>${S[2][1]!==undefined?((avg(1)*5-S[2][1])/4).toFixed(2):'–'}</b></span>`;
+}
+const setKB=k=>{KB=+k;kButtons($('kB'),[4,5,7],KB,setKB);drawB()};
+$('flip').onclick=()=>{flip=!flip;$('flip').classList.toggle('on',flip);drawB()};
+$('reroll').onclick=()=>{makeItems();drawB()};
+
+/* ---------- results chart ---------- */
+let chRes,hovDs=null;
+let RORDER=window.SL_ORDER?[...window.SL_ORDER]:['s_cnu','s_cnl','grsm','s_inu','s_inu_cl','s_inl','gpcm','sa_binom','sa_cnu','sa_cnl','sa_grsm','sa_inu','sa_inu_cl','sa_inl','gpcm_eqa','cmb_inu','grm','grm_eqa','grsm_cum'];
+const RNAME=Object.fromEntries([...MODELS,...EXTRA].map(m=>[m.id,m.nm]));
+const PFX={};
+function addContrib(){RES.forEach(r=>{if(!RORDER.includes(r.model))RORDER.push(r.model);if(!RNAME[r.model]){RNAME[r.model]=r.label||r.model;PFX[r.model]=r.params||'—'}})}
+function drawRes(){
+ const present=RORDER;const mut=css('--mut'),line=css('--line'),acc=css('--acc'),item=css('--item'),ink=css('--ink');
+ const pts=[],medPts=[];
+ const trace=d=>d?pts.filter(p=>p.ds===d).map(p=>({x:p.x,y:p.y})):[];
+ const setNote=d=>{if(!d){$('selNote').textContent='Hover a dot to trace its dataset across models; click to pin it.';return}const r=RES.find(x=>x.dataset===d);$('selNote').textContent=`${d}${d===selDs?' (pinned)':''}: K = ${r.K}, ${r.ni} items, N = ${r.N}. `+RORDER.map(id=>{const q=RES.find(x=>x.dataset===d&&x.model===id);return q?`${RNAME[id]} ${q[idx].toFixed(3)}`:null}).filter(Boolean).join(' · ')};
+ present.forEach((id,i)=>{const rr=rows(id);rr.forEach(r=>{const jy=(((r.dataset.split('').reduce((p,c)=>p*33+c.charCodeAt(0)>>>0,5381))%1000)/1000-.5)*0.5;
+  const p={x:r[idx],y:i+jy,ds:r.dataset,src:r.src,sh:r.sh};pts.push(p)});
+  if(rr.length)medPts.push({x:med(rr.map(r=>r[idx])),y:i})});
+ const cfg={type:'scatter',data:{datasets:[
+  {data:trace(selDs),showLine:true,borderColor:item,backgroundColor:item,pointRadius:5,borderWidth:1.5,order:0},
+  {data:pts,backgroundColor:c=>c.raw&&c.raw.sh?'#d7302788':'#2166ac66',borderColor:c=>c.raw&&c.raw.sh?'#d73027':'#2166ac',borderWidth:.6,pointRadius:3.6,pointHoverRadius:6,order:2},
+  {data:medPts,pointStyle:'line',rotation:90,pointRadius:13,borderColor:ink,borderWidth:2.5,backgroundColor:ink,order:1}]},
+  options:{animation:false,responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.raw.ds?`${c.raw.ds}: ${c.raw.x.toFixed(4)}`:`median ${c.raw.x.toFixed(4)}`}}},
+  onClick:(e,els)=>{const el=els.find(x=>x.datasetIndex===1);selDs=el?pts[el.index].ds:null;drawRes()},
+  onHover:(e,els)=>{const el=els.find(x=>x.datasetIndex===1);const d=el?pts[el.index].ds:null;if(d===hovDs)return;hovDs=d;chRes.data.datasets[0].data=trace(hovDs||selDs);setNote(hovDs||selDs);chRes.update('none')},
+  scales:{y:{type:'linear',reverse:true,min:-.6,max:present.length-.4,afterBuildTicks:ax=>{ax.ticks=present.map((_,i)=>({value:i}))},ticks:{color:mut,autoSkip:false,callback:v=>{const n=RNAME[present[v]]||'';return (window.innerWidth<640&&n.length>14)?n.slice(0,13)+'…':n}},grid:{color:line}},
+   x:{ticks:{color:mut},grid:{color:c=>c.tick.value===0?mut:line,lineWidth:c=>c.tick.value===0?1.5:1},title:{display:true,text:idx==='imv_c'?'ω_c vs Binom 2PL':'ω_t vs Binom 2PL',color:mut}}}}};
+ if(chRes){chRes.data=cfg.data;chRes.options=cfg.options;chRes.update()}else chRes=new Chart($('cRes'),cfg);
+ setNote(selDs);
+ const gm=med(rows('gpcm').map(r=>r[idx]));
+ let t='<thead><tr><th>Model</th><th>Params</th><th>n</th><th>Median ω<sub>c</sub></th><th>Median ω<sub>t</sub></th><th>% &gt; 0 (c / t)</th><th>Share of GPCM gain</th></tr></thead><tbody>';
+ RORDER.forEach(id=>{const rr=rows(id),M=MODELS.find(m=>m.id===id);const SM=MODELS.find(m=>m.id===SAINV[id]);const pf=PFX[id]?PFX[id]:M?pformula(M.md,5):SM?pformula(SM.md,5,true):id==='cmb_inu'?'3J':id==='grm'?'KJ':id==='grm_eqa'?'(K − 1)J + 1':'2J + K − 2';
+  if(!rr.length){t+=`<tr class="pending"><td>${RNAME[id]}</td><td>${pf}</td><td colspan="5" style="text-align:left">running</td></tr>`;return}
+  const pc=k=>Math.round(100*rr.filter(r=>r[k]>0).length/rr.length);
+  t+=`<tr class="click" data-m="${id}"><td>${RNAME[id]}</td><td>${pf}</td><td>${rr.length}</td><td>${f3(med(rr.map(r=>r.imv_c)))}</td><td>${f3(med(rr.map(r=>r.imv_t)))}</td><td>${pc('imv_c')} / ${pc('imv_t')}</td><td>${id==='gpcm'?'1.00':(med(rr.map(r=>r[idx]))/gm).toFixed(2)}</td></tr>`});
+ $('tRes').innerHTML=t+'</tbody>';
+ $('tRes').querySelectorAll('tr.click').forEach(r=>{if(MODELS.find(m=>m.id===r.dataset.m))r.onclick=()=>{selModel=r.dataset.m;drawMap();drawB()}});
+ drawMap();
+}
+$('ic').onclick=()=>{idx='imv_c';$('ic').classList.add('on');$('it').classList.remove('on');drawRes()};
+$('it').onclick=()=>{idx='imv_t';$('it').classList.add('on');$('ic').classList.remove('on');drawRes()};
+const setKR=k=>{kf=k;kButtons($('kR'),['all',3,4,5,6,7],kf,setKR);drawRes()};
+const setNR=k=>{nf=k;kButtons($('nR'),Object.keys(NBINS),nf,setNR);drawRes()};
+
+/* ---------- boot ---------- */
+chCrf=mkChart($('cCrf'));chErf=mkChart($('cErf'));
+makeItems();setKA(5);setKB(5);
+new ResizeObserver(drawA).observe($('thrA'));new ResizeObserver(drawB).observe($('thrB'));
+nf='all';kButtons($('nR'),Object.keys(NBINS),nf,setNR);
+setKR('all');
+$('dsC').onclick=()=>{common=true;$('dsC').classList.add('on');$('dsA').classList.remove('on');drawRes()};
+$('dsA').onclick=()=>{common=false;$('dsA').classList.add('on');$('dsC').classList.remove('on');drawRes()};
+Promise.resolve(window.SL_RES).then(d=>{RES=d;addContrib();setCommon();drawRes()}).catch(()=>{$('resDesc').textContent+=' (results file could not be loaded)'});
+}
+</script>
