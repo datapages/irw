@@ -716,7 +716,7 @@ The figures in this section group the models as in @tbl-groups and use the same 
 
 ```{r}
 #| label: fig-allruns
-#| fig-cap: "ω_t or ω_c over tables for every model, against the binomial 2PL: the median (filled point) with its 95% bootstrap interval, the quartiles (open circles) and the 10th and 90th percentiles (ticks). The buttons choose the index and the order: grouped as in @tbl-groups, or every model sorted by its median on the index shown. Blue: the ladder; red: spurs. In the sorted view, ‡ marks models fit to far fewer tables than the rest, with their number of tables: their medians come from a different, non-random set of tables, so their place in the order is not comparable. Models were not all fit to the same tables (hover a point for the interval and the number of tables), so to compare two models use the pairwise comparisons, which use the same tables."
+#| fig-cap: "ω_t or ω_c over tables for every model, against the binomial 2PL: the median (filled point) with its 95% bootstrap interval, the quartiles (open circles) and the 10th and 90th percentiles (ticks). The axis runs from −0.05 to 0.08 on both indices; arrows at its edges mark percentiles beyond it (hover for the value). The buttons choose the index and the order: grouped as in @tbl-groups, or every model sorted by its median on the index shown. Blue: the ladder; red: spurs. In the sorted view, ‡ marks models fit to far fewer tables than the rest, with their number of tables: their medians come from a different, non-random set of tables, so their place in the order is not comparable. Models were not all fit to the same tables (hover a point for the interval and the number of tables), so to compare two models use the pairwise comparisons, which use the same tables."
 #| fig-height: 9.5
 #| fig-width: 9
 
@@ -742,16 +742,22 @@ rows_ladder <- unlist(lapply(levels(droplevels(ar_t$group)), function(g) {
     mutate(pos = ifelse(group == "Ladder", -match(model, LADDER_ORDER), grp_pos[model])) %>% arrange(pos)
   c(paste0("<b>", toupper(g), "</b>"), d$label)
 }))
+# the axis is fixed at XLO..XHI for both indices; percentiles beyond it are drawn at the edge as arrows
+XLO <- -0.05; XHI <- 0.08
+qnm <- c(q10 = "10th", q25 = "25th", q75 = "75th", q90 = "90th")
+qlong <- function(x, cols) tidyr::pivot_longer(x, all_of(cols), values_to = "qv") %>%
+  mutate(clip = qv < XLO | qv > XHI, qc = pmin(pmax(qv, XLO), XHI), qtxt = paste0(label, ": ", qnm[name], " percentile ", f4(qv)))
 ar_plot <- function(d, vlab, rows) {
   d <- d %>% filter(label %in% rows) %>% mutate(row = factor(label, levels = rev(rows)))
   ggplot(d, aes(med, row, colour = role,
                 text = paste0(label, " (", group, ")<br>median ", vlab, " ", f4(med), " [", f4(lo), ", ", f4(hi), "]<br>", n, " tables"))) +
     geom_vline(xintercept = 0, colour = "grey60") +
-    geom_point(data = function(x) tidyr::pivot_longer(x, c(q10, q90), values_to = "qv"), aes(x = qv,
-               text = paste0(label, ": ", ifelse(name == "q10", "10th", "90th"), " percentile ", f4(qv))), shape = 124, size = 2.5) +
-    geom_point(data = function(x) tidyr::pivot_longer(x, c(q25, q75), values_to = "qv"), aes(x = qv,
-               text = paste0(label, ": ", ifelse(name == "q25", "25th", "75th"), " percentile ", f4(qv))), shape = 1, size = 1.8) +
-    geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0) + geom_point(size = 2) +
+    geom_point(data = function(x) qlong(x, c("q10", "q90")) %>% filter(!clip), aes(x = qv, text = qtxt), shape = 124, size = 2.5) +
+    geom_point(data = function(x) qlong(x, c("q25", "q75")) %>% filter(!clip), aes(x = qv, text = qtxt), shape = 1, size = 1.8) +
+    geom_text(data = function(x) qlong(x, c("q10", "q90", "q25", "q75")) %>% filter(clip),
+              aes(x = qc, label = ifelse(qv < 0, "◀", "▶"), text = paste0(qtxt, " (off the scale)")), size = 2.6, show.legend = FALSE) +
+    geom_errorbarh(aes(xmin = pmax(lo, XLO), xmax = pmin(hi, XHI)), height = 0) + geom_point(size = 2) +
+    coord_cartesian(xlim = c(XLO, XHI), expand = TRUE) +
     scale_y_discrete(drop = FALSE) +
     scale_colour_manual(values = c(Ladder = col_item, Spur = col_shared), name = NULL) +
     labs(x = paste(vlab, "against the binomial 2PL"), y = NULL)
@@ -1030,6 +1036,86 @@ if (cache_ok && "RMSEA" %in% names(ok)) {
   cat(paste0("Over these ", n_distinct(fs$table), " tables the two kinds of evidence point the same way. Within a table, ordering the models by RMSEA and by ω_t gives a median rank correlation of ", sprintf("%.2f", median(fs_w$r, na.rm = TRUE)), ". By conventional cutoffs, though, most fits fail. No model has an RMSEA below .05 in more than ", pct(max(fs_m$lt05)), " of tables (the best is the ", sub("^Nominal$", "nominal model", fs_m$label[which.max(fs_m$lt05)]), "). S-X2 flags a median ", pct(fs_m$sx2[fs_m$label == "GRM"]), " of items under the GRM and ", pct(fs_m$sx2[fs_m$label == "GPCM"]), " under the GPCM, against ", pct(fs_m$sx2[fs_m$label == "Binomial 2PL"]), " under the binomial 2PL. Models that are rejected by these tests can still predict held-out responses better than the alternatives.\n\n"))
 }
 ```
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: traditional fit statistics beside the IMV, and a regression on model features (suggested on #507)"}
+
+Two further views of the same fits. First, the usual in-sample criteria and fit statistics, model by model, beside the IMV. Ranks are within a table among the twelve core models (1 = best) and averaged over tables; RMSEA, CFI and the S-X2 misfit share are medians over the tables with at most 30 fitted items.
+
+```{r}
+#| label: tbl-fitstats-all
+#| tbl-cap: "The twelve core models by held-out IMV, in-sample criteria and absolute fit, current pass."
+#| echo: false
+
+if (cache_ok) {
+  ok %>% group_by(table) %>% mutate(rt = rank(-imv_t), rc = rank(-imv_c), ra = rank(AIC), rb = rank(BIC)) %>%
+    group_by(label) %>%
+    summarise(`ω_t` = median(imv_t), `ω_c` = median(imv_c), `Rank ω_t` = mean(rt), `Rank ω_c` = mean(rc),
+              `Rank AIC` = mean(ra), `Rank BIC` = mean(rb), RMSEA = median(RMSEA, na.rm = TRUE),
+              CFI = median(CFI, na.rm = TRUE), `S-X2 misfit` = median(sx2_misfit, na.rm = TRUE), .groups = "drop") %>%
+    arrange(`Rank ω_t`) %>%
+    mutate(across(c(`ω_t`, `ω_c`), f3), across(starts_with("Rank"), ~ sprintf("%.1f", .x)),
+           across(c(RMSEA, CFI), ~ sprintf("%.3f", .x)), `S-X2 misfit` = pct(`S-X2 misfit`)) %>%
+    rename(Model = label) %>% knitr::kable()
+}
+```
+
+```{r}
+#| label: fitstat-cor
+#| echo: false
+#| output: asis
+
+if (cache_ok) {
+  sp <- function(x, y) if (sum(is.finite(x) & is.finite(y)) >= 5 && sd(x, na.rm = TRUE) > 0) cor(x, y, method = "spearman", use = "complete.obs") else NA_real_
+  fcr <- ok %>% group_by(table) %>% summarise(
+    aic_t = sp(-AIC, imv_t), aic_c = sp(-AIC, imv_c), bic_t = sp(-BIC, imv_t), bic_c = sp(-BIC, imv_c),
+    rmsea_t = sp(-RMSEA, imv_t), rmsea_c = sp(-RMSEA, imv_c), cfi_t = sp(CFI, imv_t), cfi_c = sp(CFI, imv_c),
+    sx_t = sp(-sx2_misfit, imv_t), sx_c = sp(-sx2_misfit, imv_c), .groups = "drop")
+  mr <- function(v) sprintf("%.2f", median(fcr[[v]], na.rm = TRUE))
+  cat(paste0("Within a table, how closely does each criterion order the models the way held-out prediction does? Median Spearman correlations over tables, with ω_t and then ω_c: AIC ", mr("aic_t"), " and ", mr("aic_c"), ", BIC ", mr("bic_t"), " and ", mr("bic_c"), "; on the tables with absolute fit statistics, RMSEA ", mr("rmsea_t"), " and ", mr("rmsea_c"), ", CFI ", mr("cfi_t"), " and ", mr("cfi_c"), ", and the S-X2 misfit share ", mr("sx_t"), " and ", mr("sx_c"), ". All of them point broadly the same way as the IMV. AIC agrees with it most, especially on ω_c; BIC, with its heavier penalty, ranks the nominal model and the GPCM lower than held-out prediction does. The nominal model, the most flexible of the twelve, has the best RMSEA and CFI of any model, but it is not the best predictor.\n\n"))
+}
+```
+
+Second, a regression on model features. Each table × model result is coded by three features already used in the ladder: one slope or item slopes; how the thresholds are built (binomial, the shape steps, rating scale, or free); and the family of logits (adjacent-category, cumulative, sequential, or unordered). The outcome is the IMV against the binomial 2PL (× 1,000), regressed on the features, the slope × threshold interaction, and a fixed effect for each table, so every comparison is within a table. Standard errors are clustered by table. Models that do not fit this coding (other binomial links, the CMB dispersion, the spline link, the tree and the linear factor model) are left out.
+
+```{r}
+#| label: tbl-features
+#| tbl-cap: "Regression of each table × model IMV (× 1,000) on model features with table fixed effects; standard errors clustered by table. Reference levels: one slope, binomial thresholds, adjacent-category logits."
+#| echo: false
+
+if (cache_ok) {
+  FEAT <- tribble(~model, ~f_slope, ~f_thr, ~f_fam,
+    "binom_1pl", "one", "binomial", "adjacent", "binom_2pl", "item", "binomial", "adjacent",
+    "s_cnu", "item", "shared ν", "adjacent", "s_cnl", "item", "shared ν, λ", "adjacent",
+    "s_inu", "item", "item ν", "adjacent", "s_inu_cl", "item", "item ν, shared λ", "adjacent", "s_inl", "item", "item ν, λ", "adjacent",
+    "sa_cnu", "one", "shared ν", "adjacent", "sa_cnl", "one", "shared ν, λ", "adjacent", "sa_inu", "one", "item ν", "adjacent",
+    "sa_inu_cl", "one", "item ν, shared λ", "adjacent", "sa_inl", "one", "item ν, λ", "adjacent",
+    "rsm", "one", "rating scale", "adjacent", "grsm", "item", "rating scale", "adjacent",
+    "pcm", "one", "free", "adjacent", "gpcm", "item", "free", "adjacent",
+    "grm_eqa", "one", "free", "cumulative", "grm", "item", "free", "cumulative", "grsm_cum", "item", "rating scale", "cumulative",
+    "tutz", "item", "free", "sequential", "nominal", "item", "free", "unordered")
+  fd <- pooled %>% inner_join(FEAT, by = "model") %>%
+    mutate(f_slope = factor(f_slope, c("one", "item")),
+           f_thr = factor(f_thr, c("binomial", "shared ν", "shared ν, λ", "item ν", "item ν, shared λ", "item ν, λ", "rating scale", "free")),
+           f_fam = factor(f_fam, c("adjacent", "cumulative", "sequential", "unordered")))
+  freg <- function(v) {
+    m <- lm(reformulate(c("factor(table)", "f_slope", "f_thr", "f_fam", "f_slope:f_thr"), paste0("I(1000 * ", v, ")")), data = fd)
+    m0 <- lm(reformulate("factor(table)", paste0("I(1000 * ", v, ")")), data = fd)
+    b <- coef(m); k <- !grepl("table|Intercept", names(b)) & !is.na(b)
+    se <- sqrt(diag(sandwich::vcovCL(m, cluster = ~table)))[names(b)[k]]
+    list(est = setNames(paste0(sprintf("%+.1f", b[k]), " (", sprintf("%.1f", se), ")"), names(b)[k]),
+         share = (summary(m)$r.squared - summary(m0)$r.squared) / (1 - summary(m0)$r.squared), n = nobs(m))
+  }
+  fr_t <- freg("imv_t"); fr_c <- freg("imv_c")
+  nm <- names(fr_t$est)
+  lab <- nm %>% sub("^f_slopeitem:f_thr", "Item slopes × ", .) %>% sub("^f_slopeitem$", "Item slopes", .) %>%
+    sub("^f_thr", "Thresholds: ", .) %>% sub("^f_fam", "Logits: ", .)
+  tibble(Feature = lab, `ω_t` = fr_t$est[nm], `ω_c` = fr_c$est[nm]) %>% knitr::kable()
+}
+```
+
+`r if (cache_ok) { ef <- function(fr, n) sub(" \\(.*", "", fr$est[[n]]); paste0("Over ", format(fr_t$n, big.mark = ","), " table × model results, the features account for ", pct(fr_t$share), " of the variation within tables on ω_t and ", pct(fr_c$share), " on ω_c. With one slope, free thresholds are worth ", ef(fr_t, "f_thrfree"), " on ω_t and ", ef(fr_c, "f_thrfree"), " on ω_c over binomial thresholds; with binomial thresholds, item slopes are worth ", ef(fr_t, "f_slopeitem"), " and ", ef(fr_c, "f_slopeitem"), ". Their interaction is small (", ef(fr_t, "f_slopeitem:f_thrfree"), " and ", ef(fr_c, "f_slopeitem:f_thrfree"), "), so the two gains nearly add up; the exception is the rating-scale structure, where item slopes are worth much less (", ef(fr_t, "f_slopeitem:f_thrrating scale"), "). Holding slopes and thresholds fixed, cumulative logits are worth ", ef(fr_t, "f_famcumulative"), " on ω_t and ", ef(fr_c, "f_famcumulative"), " on ω_c, sequential logits ", ef(fr_t, "f_famsequential"), " and ", ef(fr_c, "f_famsequential"), ", and dropping the order ", ef(fr_t, "f_famunordered"), " and ", ef(fr_c, "f_famunordered"), ". Two cautions: the families other than adjacent-category logits are observed only with free or rating-scale thresholds, so their effects are comparisons at those structures; and models were fit to different sets of tables, which the fixed effects absorb only on average.") } else ""`
+
+:::
 
 ### Against a Rasch-family baseline
 
