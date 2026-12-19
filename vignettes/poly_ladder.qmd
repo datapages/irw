@@ -772,11 +772,33 @@ if (cache_ok) {
 
 ### Slopes or thresholds?
 
-Each threshold structure that is fit both ways gives a paired comparison: the same thresholds, with one slope or with item slopes.
+The cleanest version of the question is a two-by-two: free the thresholds or not (binomial against partial credit), and free the slopes or not.
+
+```{r}
+#| label: tbl-2x2
+#| tbl-cap: "Slopes against thresholds, current pass: median held-out gain over tables for each step of the two-by-two of binomial 1PL, binomial 2PL, PCM and GPCM. Steps that start from the binomial 1PL use the 1PL scored against the PCM or the binomial 2PL with the sign reversed."
+#| echo: false
+
+if (cache_ok) {
+  r22 <- cache$results %>% filter(is.na(error), model %in% c("binom_1pl", "pcm", "gpcm"))
+  g22 <- function(m, v, sgn = 1) median(sgn * r22[[v]][r22$model == m], na.rm = TRUE)
+  t22 <- tibble(
+    Step = c("Free the thresholds", "Free the thresholds", "Free the slopes", "Free the slopes"),
+    From = c("Binomial 2PL → GPCM (item slopes)", "Binomial 1PL → PCM (one slope)",
+             "Binomial 1PL → binomial 2PL (binomial thresholds)", "PCM → GPCM (free thresholds)"),
+    wc = c(g22("gpcm", "imv_c"), g22("binom_1pl", "imv_c_pcm", -1), g22("binom_1pl", "imv_c", -1), g22("gpcm", "imv_c_pcm")),
+    wt = c(g22("gpcm", "imv_t"), g22("binom_1pl", "imv_t_pcm", -1), g22("binom_1pl", "imv_t", -1), g22("gpcm", "imv_t_pcm")))
+  t22 %>% transmute(Step, Comparison = From, `Median ω_c` = f4(wc), `Median ω_t` = f4(wt)) %>% knitr::kable()
+}
+```
+
+`r if (cache_ok) paste0("Freeing the thresholds gains about ", round(mean(t22$wc[1:2]) / mean(t22$wt[1:2]), 1), " times as much on ω_c as on ω_t (", f4(t22$wc[1]), " against ", f4(t22$wt[1]), " with item slopes), whichever way the slopes are set. Freeing the slopes gains about the same on both indices, a little more on ω_t. A likely reason: moving probability between two neighbouring categories changes one threshold prediction but every pairwise comparison that involves either category, so flexible thresholds register more on ω_c. Kanopka and Domingue (2026) show that ω_c depends strongly on how responses spread across categories. The answer to \"slopes or thresholds?\" therefore depends on the index: on ω_t the two gains are of similar size; on ω_c, thresholds buy several times more.") else ""`
+
+Each threshold structure that is fit both ways also gives a paired comparison, table by table: the same thresholds, with one slope or with item slopes.
 
 ```{r}
 #| label: fig-slopes
-#| fig-cap: "Per table, ω_t with item slopes minus ω_t with one slope, for each threshold structure fit both ways. Points are tables; the line is zero."
+#| fig-cap: "Per table, the gain from item slopes (item slopes minus one slope) for each threshold structure fit both ways, on ω_t or ω_c (use the buttons). Points are tables; the line is zero."
 #| fig-height: 5.5
 #| fig-width: 9
 
@@ -785,21 +807,26 @@ if (cache_ok) {
              `Binomial + shared ν, λ` = "sa_cnl:s_cnl", `Binomial + item ν` = "sa_inu:s_inu",
              `Binomial + item ν, λ` = "sa_inl:s_inl", `Rating scale` = "rsm:grsm",
              `Free thresholds (adjacent)` = "pcm:gpcm", `Free thresholds (cumulative)` = "grm_eqa:grm")
-  sl <- bind_rows(lapply(names(pairs), function(s) {
+  sl_v <- function(v) bind_rows(lapply(names(pairs), function(s) {
     m <- strsplit(pairs[[s]], ":")[[1]]
-    pooled %>% filter(model %in% m) %>% select(table, model, imv_t) %>%
-      pivot_wider(names_from = model, values_from = imv_t) %>% filter(!is.na(.data[[m[1]]]), !is.na(.data[[m[2]]])) %>%
+    pooled %>% filter(model %in% m) %>% select(table, model, val = all_of(v)) %>%
+      pivot_wider(names_from = model, values_from = val) %>% filter(!is.na(.data[[m[1]]]), !is.na(.data[[m[2]]])) %>%
       transmute(table, structure = s, diff = .data[[m[2]]] - .data[[m[1]]])
   }))
+  sl <- sl_v("imv_t"); sl_c <- sl_v("imv_c")
   slope_win <- sl %>% group_by(structure) %>% summarise(med = median(diff, na.rm = TRUE), win = mean(diff > 0, na.rm = TRUE))
-  hov(ggplot(sl, aes(diff, factor(structure, rev(names(pairs))))) +
+  slope_win_c <- sl_c %>% group_by(structure) %>% summarise(med = median(diff, na.rm = TRUE), win = mean(diff > 0, na.rm = TRUE))
+  sl_plot <- function(d, vlab) ggplot(d, aes(diff, factor(structure, rev(names(pairs))))) +
     geom_vline(xintercept = 0, colour = "grey60") +
     geom_jitter(aes(text = paste0(table, "<br>gain ", f4(diff))), height = .15, alpha = .5, colour = col_item) +
-    labs(x = "ω_t gain from item slopes (item slopes − one slope)", y = NULL), 520)
+    labs(x = paste(vlab, "gain from item slopes (item slopes − one slope)"), y = NULL)
+  set.seed(1)
+  hov_toggle(list(sl_plot(sl, "ω_t"), sl_plot(sl_c, "ω_c")), c("ω_t", "ω_c"),
+             c("ω_t gain from item slopes (item slopes − one slope)", "ω_c gain from item slopes (item slopes − one slope)"), 520)
 }
 ```
 
-`r if (cache_ok) paste0("Item slopes improve held-out threshold predictions in ", paste0(pct(slope_win$win), " of tables (", slope_win$structure, ")", collapse = "; "), ".") else ""`
+`r if (cache_ok) paste0("Item slopes improve held-out predictions in ", pct(min(slope_win$win)), " to ", pct(max(slope_win$win)), " of tables on ω_t and ", pct(min(slope_win_c$win)), " to ", pct(max(slope_win_c$win)), " on ω_c, depending on the threshold structure. On ω_t: ", paste0(pct(slope_win$win), " (", slope_win$structure, ")", collapse = "; "), ".") else ""`
 
 ### How much of the GPCM's gain do shape parameters recover?
 
@@ -808,32 +835,36 @@ if (cache_ok) {
 #| echo: false
 
 if (cache_ok) {
-  share_tab <- pooled %>% filter(model %in% c("s_cnu", "s_inu", "s_inl", "grsm", "gpcm")) %>%
-    select(table, K, model, imv_t) %>% pivot_wider(names_from = model, values_from = imv_t) %>%
-    filter(gpcm > 0)
-  shares <- sapply(c("s_cnu", "s_inu", "s_inl", "grsm"), function(m)
-    median(share_tab[[m]], na.rm = TRUE) / median(share_tab$gpcm, na.rm = TRUE))
+  share_of <- function(v) {
+    st <- pooled %>% filter(model %in% c("s_cnu", "s_inu", "s_inl", "grsm", "gpcm")) %>%
+      select(table, K, model, val = all_of(v)) %>% pivot_wider(names_from = model, values_from = val) %>%
+      filter(gpcm > 0)
+    list(tab = st, sh = sapply(c("s_cnu", "s_inu", "s_inl", "grsm"), function(m)
+      median(st[[m]], na.rm = TRUE) / median(st$gpcm, na.rm = TRUE)))
+  }
+  sh_t <- share_of("imv_t"); sh_c <- share_of("imv_c")
+  share_tab <- sh_t$tab; shares <- sh_t$sh; shares_c <- sh_c$sh
 }
 ```
 
-The GPCM frees every threshold of every item. Taking its median ω_t gain over the binomial 2PL as 100% (over the `r if (cache_ok) nrow(share_tab) else ""` tables where that gain is positive), the binomial with a shared dispersion recovers `r if (cache_ok) pct(shares[["s_cnu"]]) else ""` of it, an item dispersion `r if (cache_ok) pct(shares[["s_inu"]]) else ""`, item dispersion and skew `r if (cache_ok) pct(shares[["s_inl"]]) else ""`, and the GRSM `r if (cache_ok) pct(shares[["grsm"]]) else ""`.
+The GPCM frees every threshold of every item. Taking its median ω_t gain over the binomial 2PL as 100% (over the `r if (cache_ok) nrow(share_tab) else ""` tables where that gain is positive), the binomial with a shared dispersion recovers `r if (cache_ok) pct(shares[["s_cnu"]]) else ""` of it, an item dispersion `r if (cache_ok) pct(shares[["s_inu"]]) else ""`, item dispersion and skew `r if (cache_ok) pct(shares[["s_inl"]]) else ""`, and the GRSM `r if (cache_ok) pct(shares[["grsm"]]) else ""`. On ω_c (over the `r if (cache_ok) nrow(sh_c$tab) else ""` tables where the GPCM gains), the same four recover `r if (cache_ok) pct(shares_c[["s_cnu"]]) else ""`, `r if (cache_ok) pct(shares_c[["s_inu"]]) else ""`, `r if (cache_ok) pct(shares_c[["s_inl"]]) else ""` and `r if (cache_ok) pct(shares_c[["grsm"]]) else ""`.
 
 ```{r}
 #| label: fig-shares-k
-#| fig-cap: "Median ω_t by number of categories K for the binomial shape rungs, the GRSM and the GPCM."
+#| fig-cap: "Median ω_t or ω_c (use the buttons) by number of categories K for the binomial shape rungs, the GRSM and the GPCM."
 #| fig-height: 4.5
 #| fig-width: 9
 
 if (cache_ok) {
-  pooled %>% filter(model %in% c("s_cnu", "s_inu", "s_inl", "grsm", "gpcm")) %>%
+  byk <- function(v, vlab) pooled %>% filter(model %in% c("s_cnu", "s_inu", "s_inl", "grsm", "gpcm")) %>%
     mutate(Kc = ifelse(K >= 8, "8+", as.character(K))) %>%
-    group_by(Kc, label) %>% summarise(med = median(imv_t, na.rm = TRUE), n = n(), .groups = "drop") %>%
+    group_by(Kc, label) %>% summarise(med = median(.data[[v]], na.rm = TRUE), n = n(), .groups = "drop") %>%
     ggplot(aes(Kc, med, colour = label, group = label)) + geom_line() +
-    geom_point(aes(size = n, text = paste0(label, ", K = ", Kc, "<br>median ω_t ", f4(med), "<br>", n, " tables"))) +
+    geom_point(aes(size = n, text = paste0(label, ", K = ", Kc, "<br>median ", vlab, " ", f4(med), "<br>", n, " tables"))) +
     geom_hline(yintercept = 0, colour = "grey60") +
     scale_size_area(max_size = 5, guide = "none") +
-    labs(x = "K (categories)", y = "Median ω_t vs binomial 2PL", colour = NULL)
-  hov(last_plot(), 430)
+    labs(x = "K (categories)", y = paste("Median", vlab, "vs binomial 2PL"), colour = NULL)
+  hov_toggle(list(byk("imv_t", "ω_t"), byk("imv_c", "ω_c")), c("ω_t", "ω_c"), c("K (categories)", "K (categories)"), 430)
 }
 ```
 
@@ -848,9 +879,10 @@ For each table, among the twelve core models (the ones fit to every table), the 
 
 if (cache_ok) {
   pick <- ok %>% group_by(table) %>%
-    summarise(bic = label[which.min(BIC)], imv = label[which.max(imv_t)],
+    summarise(bic = label[which.min(BIC)], imv = label[which.max(imv_t)], imv_c = label[which.max(imv_c)],
               aic = label[which.min(AIC)], N = N[1], K = K[1], ni_fit = ni_fit[1], .groups = "drop")
   agree_bic <- mean(pick$bic == pick$imv); agree_aic <- mean(pick$aic == pick$imv)
+  agree_bic_c <- mean(pick$bic == pick$imv_c); agree_aic_c <- mean(pick$aic == pick$imv_c); agree_tc <- mean(pick$imv == pick$imv_c)
   lv <- LADDER$label
   as.data.frame.matrix(table(factor(pick$bic, lv), factor(pick$imv, lv))) %>%
     tibble::rownames_to_column("BIC picks ↓ / ω_t picks →") %>%
@@ -859,7 +891,7 @@ if (cache_ok) {
 }
 ```
 
-`r if (cache_ok) paste0("BIC and ω_t pick the same model in ", pct(agree_bic), " of tables; AIC and ω_t in ", pct(agree_aic), ".") else ""`
+`r if (cache_ok) paste0("BIC and ω_t pick the same model in ", pct(agree_bic), " of tables; AIC and ω_t in ", pct(agree_aic), ". On ω_c the figures are ", pct(agree_bic_c), " and ", pct(agree_aic_c), ", and ω_c and ω_t pick the same model in ", pct(agree_tc), ".") else ""`
 
 ```{r}
 #| label: fig-rank
@@ -1162,12 +1194,12 @@ if (cache_ok) {
   mc <- function(o, t) { r <- meta[meta$outcome == o & meta$label == t, ]; paste0(sprintf("%+.1f", r$est), " [", sprintf("%.1f", r$lo), ", ", sprintf("%.1f", r$hi), "]") }
   o_dis <- function(cl) pct(mean(ord$imv_c[ord$class == cl] > 0, na.rm = TRUE))
   cat(paste0(
-"- **Climbing past the binomial 2PL pays off.** Median ω_t against it: GRM ", f4(md("grm")), ", GPCM ", f4(md("gpcm")), ", nominal ", f4(md("nominal")), ". The GPCM beats it in ", pct(wn("gpcm")), " of tables.\n",
-"- **Item slopes are needed.** Freeing item slopes raises ω_t in ", pct(min(sw, na.rm = TRUE)), " to ", pct(max(sw, na.rm = TRUE)), " of tables, depending on the threshold structure. With one slope, even fully free thresholds only match the binomial 2PL (median ω_t: PCM ", f4(md("pcm")), ", GRM with one slope ", f4(md("grm_eqa")), ").\n",
-"- **Most of the GPCM's gain needs only a few shape parameters.** Item dispersion recovers ", pct(shares[["s_inu"]]), " of the GPCM's median ω_t gain and item dispersion plus skew ", pct(shares[["s_inl"]]), ", with far fewer parameters at large K.\n",
+"- **Climbing past the binomial 2PL pays off.** Median ω_c and ω_t against it: GRM ", f4(md("grm", "imv_c")), " and ", f4(md("grm")), ", GPCM ", f4(md("gpcm", "imv_c")), " and ", f4(md("gpcm")), ", nominal ", f4(md("nominal", "imv_c")), " and ", f4(md("nominal")), ". The GPCM beats it on ω_t in ", pct(wn("gpcm")), " of tables. The two indices order the top models differently: the nominal model is ahead of the GPCM on ω_c and behind it on ω_t.\n",
+"- **Slopes or thresholds depends on the index.** Freeing the thresholds gains ", f4(t22$wc[1]), " on ω_c but ", f4(t22$wt[1]), " on ω_t (binomial 2PL to GPCM); freeing the slopes gains about the same on both (", f4(t22$wc[4]), " and ", f4(t22$wt[4]), ", PCM to GPCM). So on ω_t item slopes and free thresholds are worth amounts of similar size, and a one-slope model with free thresholds only matches the binomial 2PL (PCM ", f4(md("pcm")), "); on ω_c free thresholds are worth more, and the PCM beats the binomial 2PL by ", f4(md("pcm", "imv_c")), ". Item slopes help in ", pct(min(sw, na.rm = TRUE)), " to ", pct(max(sw, na.rm = TRUE)), " of tables on ω_t.\n",
+"- **Most of the GPCM's gain needs only a few shape parameters.** Item dispersion recovers ", pct(shares[["s_inu"]]), " of the GPCM's median ω_t gain and item dispersion plus skew ", pct(shares[["s_inl"]]), "; on ω_c, ", pct(shares_c[["s_inu"]]), " and ", pct(shares_c[["s_inl"]]), ". That is with far fewer parameters than the GPCM at large K.\n",
 "- **The GRM and the GPCM predict almost equally well.** The GRM comes out ahead on ω_c in ", pct(g_gr[["win"]]), " of tables, but the median differences, ", f4(g_gr[["med"]]), " on ω_c and ", f4(g_gr_t[["med"]]), " on ω_t, are small beside either model's gain over the binomial 2PL. Kanopka and Domingue (2026) found the same on 1,568 IRW tables: 0.0057 and 0.0004.\n",
 "- **Dropping the category order does not pay on average.** The nominal model beats the GRM on ω_c in ", pct(n_gr[["win"]]), " of tables (median ", f4(n_gr[["med"]]), "). Where it does gain, it is on items whose category slopes are out of order: it wins on ", o_dis("disordered"), " of disordered items against ", o_dis("ordered"), " of ordered ones. Items that run backwards are handled by the GRM through a negative slope.\n",
-"- **In-sample criteria and held-out prediction often disagree.** BIC picks the same model as ω_t in ", pct(agree_bic), " of tables (AIC: ", pct(agree_aic), ")", if (s2_ok) paste0(". That should be read against how often ω_t agrees with itself: on a second random holdout, the same model comes out on top in only ", pct(mean(s2_top$same)), " of tables. The best model typically leads the second-best by ", f4(s2_gap), " in ω_t, while a model's ω_t moves by ", f4(s2_noise), " between holdouts, so which model comes first is mostly noise") else "", ".\n",
+"- **In-sample criteria and held-out prediction often disagree.** BIC picks the same model as ω_t in ", pct(agree_bic), " of tables and as ω_c in ", pct(agree_bic_c), " (AIC: ", pct(agree_aic), " and ", pct(agree_aic_c), ")", if (s2_ok) paste0(". That should be read against how often ω_t agrees with itself: on a second random holdout, the same model comes out on top in only ", pct(mean(s2_top$same)), " of tables. The best model typically leads the second-best by ", f4(s2_gap), " in ω_t, while a model's ω_t moves by ", f4(s2_noise), " between holdouts, so which model comes first is mostly noise") else "", ".\n",
 "- **Gains depend on the table.** Climbing from the binomial 2PL to the GPCM pays more with more categories (", mc("Binomial 2PL → GPCM (ω_t)", "categories K"), " per SD) and less when items correlate strongly with each other (", mc("Binomial 2PL → GPCM (ω_t)", "item–rest correlation"), "); the value of item slopes falls most steeply with item–rest correlation (", mc("PCM → GPCM: item slopes (ω_t)", "item–rest correlation"), "). IMV × 1,000, 95% intervals.\n",
 "- **The ordering of the models is stable.** It does not change when non-converged fits are dropped or when only tables with every model are used, and ω_t correlates ", round(cor(rep$now, rep$then), 2), " across two passes of the pipeline on different IRW versions", if (s2_ok) paste0(" and ", round(cor(s12$imv_t, s12$imv_t2), 2), " across two random holdouts of the same data (", s2_tab, " tables)") else "", ".\n",
 "- **Scope.** These results are for predicting a missing answer from a person's other answers, in IRW tables with 3–11 categories, at least 200 respondents and no repeated measures; they say nothing yet about new respondents, items or studies.\n"))
