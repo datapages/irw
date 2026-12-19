@@ -23,7 +23,7 @@ format:
     include-in-header:
       text: '<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.25.2/plotly.min.js"></script>
         <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
-        <style>.cartoon-side{float:right;width:46%;margin:0 0 1em 1.5em}.cartoon-side figcaption{font-size:.8em}@media (max-width:900px){.cartoon-side{float:none;width:100%;margin:0}}</style>'
+        <script>document.addEventListener("shown.bs.collapse",function(e){e.target.querySelectorAll(".js-plotly-plot").forEach(function(d){Plotly.Plots.resize(d);});});</script><style>.hg-bar{display:flex;gap:1.2em;justify-content:flex-end;margin:.3em 0}.hg-set button{font:inherit;font-size:.85em;padding:.15em .7em;border:1px solid #bbb;background:#fff;cursor:pointer}.hg-set button+button{border-left:none}.hg-set button.on{background:#e8eef7;border-color:#7a95c2}.cartoon-side{float:right;width:46%;margin:0 0 1em 1.5em}.cartoon-side figcaption{font-size:.8em}@media (max-width:900px){.cartoon-side{float:none;width:100%;margin:0}}</style>'
 execute:
   echo: true
   message: false
@@ -175,6 +175,32 @@ f3 <- function(x) formatC(x, format = "f", digits = 3)
 pct <- function(x) paste0(round(100 * x), "%")
 # Hoverable versions of the point figures: tooltips from each layer's `text` aesthetic.
 hov_n <- 0
+# Like hov_toggle, but with two sets of buttons whose choices combine: gs holds one
+# plot per combination, first set varying fastest. Each combination keeps its own
+# layout (axis ticks differ when the rows are reordered).
+hov_grid <- function(gs, dims, height = 450, left = NULL) {
+  if (!knitr::is_html_output()) return(gs[[1]])
+  specs <- lapply(gs, function(g) {
+    b <- plotly::plotly_build(plotly::ggplotly(g, tooltip = "text"))
+    lay <- b$x$layout; lay$legend <- list(orientation = "h", x = 0, y = 1.04)
+    if (!is.null(left)) lay$margin$l <- left
+    list(data = b$x$data, layout = lay)
+  })
+  hov_n <<- hov_n + 1; id <- paste0("hov", hov_n)
+  btn <- function(k, labs) paste0('<span class="hg-set" data-k="', k - 1, '">',
+    paste0('<button type="button" data-v="', seq_along(labs) - 1, '"', ifelse(seq_along(labs) == 1, ' class="on"', ''), '>', labs, '</button>', collapse = ""), '</span>')
+  knitr::asis_output(paste0('\n```{=html}\n<div class="hg-bar" id="', id, 'b">',
+    paste(sapply(seq_along(dims), function(k) btn(k, dims[[k]])), collapse = ""),
+    '</div>\n<div id="', id, '" style="width:100%;height:', height, 'px"></div>\n',
+    '<script>(function(){var S=', plotly:::to_JSON(specs), ',n=', plotly:::to_JSON(lengths(dims)),
+    ',st=n.map(function(){return 0}),cfg={displayModeBar:false,responsive:true};',
+    'function idx(){var i=0,m=1;for(var k=0;k<n.length;k++){i+=st[k]*m;m*=n[k];}return i;}',
+    'function draw(){var s=S[idx()];Plotly.react("', id, '",s.data,s.layout,cfg);}',
+    'document.querySelectorAll("#', id, 'b .hg-set").forEach(function(set){var k=+set.dataset.k;',
+    'set.querySelectorAll("button").forEach(function(b){b.addEventListener("click",function(){st[k]=+b.dataset.v;',
+    'set.querySelectorAll("button").forEach(function(x){x.classList.toggle("on",x===b);});draw();});});});',
+    'draw();})();</script>\n```\n'))
+}
 hov_toggle <- function(gs, labels, xtitles, height = 450, left = NULL) {
   if (!knitr::is_html_output()) return(gs[[1]])
   bs <- lapply(gs, function(g) plotly::plotly_build(plotly::ggplotly(g, tooltip = "text")))
@@ -686,11 +712,11 @@ The results start with the headline: how much each model gains over the binomial
 The figures in this section group the models as in @tbl-groups and use the same colours: blue for the ladder, red for the spurs.
 
 
-@fig-allruns puts every model on one scale. Each point is a model's median gain over the binomial 2PL; the buttons switch between ω_t and ω_c.
+@fig-allruns puts every model on one scale. Each point is a model's median gain over the binomial 2PL. The buttons switch between ω_t and ω_c, and between the ladder's grouping and a single list sorted by the median.
 
 ```{r}
 #| label: fig-allruns
-#| fig-cap: "Median ω_t (or ω_c: use the buttons) over tables for every model, against the binomial 2PL, with 95% bootstrap intervals, grouped as in @tbl-groups. Blue: the ladder, bottom to top; red: spurs. Models were not all fit to the same tables (hover a point for the interval and the number of tables), so to compare two models use the pairwise comparisons, which use the same tables."
+#| fig-cap: "Median ω_t or ω_c over tables for every model, against the binomial 2PL, with 95% bootstrap intervals. The buttons choose the index and the order: grouped as in @tbl-groups, or every model sorted by its median on the index shown. Blue: the ladder; red: spurs. Models were not all fit to the same tables (hover a point for the interval and the number of tables), so to compare two models use the pairwise comparisons, which use the same tables."
 #| fig-height: 9.5
 #| fig-width: 9
 
@@ -704,13 +730,18 @@ ar_one <- function(v, vlab) {
   d
 }
 ar_t <- ar_one("imv_t"); ar_c <- ar_one("imv_c")
-# one panel; each group gets a header row (no point) above its models; rows ordered by ω_t in both views
-top <- unlist(lapply(levels(droplevels(ar_t$group)), function(g) {
-  d <- ar_t %>% filter(group == g) %>% arrange(desc(rank))
+# "Ladder order": one header row per group (no point) above its models; ladder
+# rungs bottom to top, spurs in the order of @tbl-groups. "Ordered": every model
+# by its median on the index shown, largest at the top.
+grp_pos <- unlist(lapply(strsplit(GROUPS$models, " "), seq_along))
+names(grp_pos) <- unlist(strsplit(GROUPS$models, " "))
+rows_ladder <- unlist(lapply(levels(droplevels(ar_t$group)), function(g) {
+  d <- ar_t %>% filter(group == g) %>%
+    mutate(pos = ifelse(group == "Ladder", -match(model, LADDER_ORDER), grp_pos[model])) %>% arrange(pos)
   c(paste0("<b>", toupper(g), "</b>"), d$label)
 }))
-ar_plot <- function(d, vlab) {
-  d <- d %>% filter(label %in% top) %>% mutate(row = factor(label, levels = rev(top)))
+ar_plot <- function(d, vlab, rows) {
+  d <- d %>% filter(label %in% rows) %>% mutate(row = factor(label, levels = rev(rows)))
   ggplot(d, aes(med, row, colour = role,
                 text = paste0(label, " (", group, ")<br>median ", vlab, " ", f4(med), " [", f4(lo), ", ", f4(hi), "]<br>", n, " tables"))) +
     geom_vline(xintercept = 0, colour = "grey60") +
@@ -719,8 +750,10 @@ ar_plot <- function(d, vlab) {
     scale_colour_manual(values = c(Ladder = col_item, Spur = col_shared), name = NULL) +
     labs(x = paste("Median", vlab, "against the binomial 2PL"), y = NULL)
 }
-hov_toggle(list(ar_plot(ar_t, "ω_t"), ar_plot(ar_c, "ω_c")), c("ω_t", "ω_c"),
-           c("Median ω_t against the binomial 2PL", "Median ω_c against the binomial 2PL"), 820, left = 290)
+ord_rows <- function(d) d$label[order(-d$med)]
+hov_grid(list(ar_plot(ar_t, "ω_t", rows_ladder), ar_plot(ar_c, "ω_c", rows_ladder),
+              ar_plot(ar_t, "ω_t", ord_rows(ar_t)), ar_plot(ar_c, "ω_c", ord_rows(ar_c))),
+         list(c("ω_t", "ω_c"), c("Ladder order", "Ordered")), 820, left = 290)
 ```
 
 `r if (cache_ok) paste0("On the ladder, the gains grow quickly up to the binomial with item dispersion (median ω_t ", nt("s_inu"), ") and slowly after it, to the GPCM (", nt("gpcm"), "). The nominal model at the top gains no more on ω_t (", nt("nominal"), "). The GRM, a spur, is level with the GPCM on ω_t (", nt("grm"), ") and ahead of it on ω_c (", nc("grm"), " against ", nc("gpcm"), "). The one-slope spurs are close to zero on ω_t but clearly positive on ω_c (PCM ", nc("pcm"), ", GRM with one slope ", nc("grm_eqa"), "); the slopes-or-thresholds section below takes up that difference. These are medians, and the tables spread widely around them.") else ""`
@@ -755,7 +788,7 @@ Every model's median ω against the binomial 2PL over the tables it was fit to (
 
 ```{r}
 #| label: fig-ladder
-#| fig-cap: "Median ω_t (left) and ω_c (right) over tables for each model, against the binomial 2PL. Bars are 95% bootstrap intervals for the median. Blue: item-specific slopes; red: one slope for all items."
+#| fig-cap: "Median ω_t (left) and ω_c (right) over tables for each of the twelve core models, against the binomial 2PL, in the order of @tbl-ladder. Bars are 95% bootstrap intervals for the median. Blue: item slopes; red: one slope for all items."
 #| fig-height: 6
 #| fig-width: 10
 
@@ -763,11 +796,12 @@ if (cache_ok) {
   summ %>% filter(model != "binom_2pl") %>%
     pivot_longer(c(t_med, c_med), names_to = "which", values_to = "med") %>%
     mutate(lo = ifelse(which == "t_med", t_lo, c_lo), hi = ifelse(which == "t_med", t_hi, c_hi),
-           which = factor(which, c("t_med", "c_med"), c("ω_t (thresholds)", "ω_c (categories)"))) %>%
-    ggplot(aes(med, structure, colour = slope, text = paste0(label, "<br>median ", f4(med), " [", f4(lo), ", ", f4(hi), "]"))) +
+           which = factor(which, c("t_med", "c_med"), c("ω_t (thresholds)", "ω_c (categories)")),
+           row = factor(label, levels = rev(summ$label[order(match(summ$model, LADDER$model))]))) %>%
+    ggplot(aes(med, row, colour = slope, text = paste0(label, "<br>median ", f4(med), " [", f4(lo), ", ", f4(hi), "]"))) +
     geom_vline(xintercept = 0, colour = "grey60") +
-    geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0, position = position_dodge(width = .5)) +
-    geom_point(size = 2, position = position_dodge(width = .5)) +
+    geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0) +
+    geom_point(size = 2) +
     facet_wrap(~which, scales = "free_x") +
     scale_colour_manual(values = c("One slope" = col_shared, "Item slopes" = col_item), name = NULL) +
     labs(x = "Median IMV against the binomial 2PL", y = NULL)
@@ -775,7 +809,9 @@ if (cache_ok) {
 }
 ```
 
-`r if (cache_ok) paste0("The two indices rank the one-slope models differently. On ω_t they stay within about 0.001 of the binomial 2PL (PCM ", nt("pcm"), ", GRM with one slope ", nt("grm_eqa"), "), while the models with item slopes gain up to ", nt("grm"), ". On ω_c the one-slope GRM (", nc("grm_eqa"), ") does as well as the binomial with item dispersion and skew (", nc("s_inl"), "), and the PCM (", nc("pcm"), ") beats the binomial with a shared dispersion (", nc("s_cnu"), "). @tbl-ladder-summ gives the numbers, with means and the share of tables where each model loses to the binomial 2PL.") else ""`
+`r if (cache_ok) paste0("The two indices rank the one-slope models differently. On ω_t they stay within about 0.001 of the binomial 2PL (PCM ", nt("pcm"), ", GRM with one slope ", nt("grm_eqa"), "), while the models with item slopes gain up to ", nt("grm"), ". On ω_c the one-slope GRM (", nc("grm_eqa"), ") does as well as the binomial with item dispersion and skew (", nc("s_inl"), "), and the PCM (", nc("pcm"), ") beats the binomial with a shared dispersion (", nc("s_cnu"), "). @tbl-ladder-summ, folded below, gives the numbers, with means and the share of tables where each model loses to the binomial 2PL.") else ""`
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: medians with intervals, means and losses for the core models"}
 
 ```{r}
 #| label: tbl-ladder-summ
@@ -793,6 +829,8 @@ if (cache_ok) {
     knitr::kable()
 }
 ```
+
+:::
 
 `r if (cache_ok) paste0("The means are well above the medians (GPCM: mean ω_t ", f3(g("gpcm", "mean_t")), ", median ", nt("gpcm"), "), because a minority of tables gain a lot. The binomial-model paper's means are higher again, on a smaller and different set of tables. Even the best models predict held-out thresholds worse than the binomial 2PL in a fifth of tables: the GRM in ", ng("grm"), ", the GPCM in ", ng("gpcm"), ".") else ""`
 
@@ -821,6 +859,8 @@ if (cache_ok) {
 `r if (cache_ok) paste0("Freeing the thresholds gains about ", round(mean(t22$wc[1:2]) / mean(t22$wt[1:2]), 1), " times as much on ω_c as on ω_t (", f4(t22$wc[1]), " against ", f4(t22$wt[1]), " with item slopes), whichever way the slopes are set. Freeing the slopes gains about the same on both indices, a little more on ω_t. A likely reason: moving probability between two neighbouring categories changes one threshold prediction but every pairwise comparison that involves either category, so flexible thresholds register more on ω_c. Kanopka and Domingue (2026) show that ω_c depends strongly on how responses spread across categories. The answer to \"slopes or thresholds?\" therefore depends on the index: on ω_t the two gains are of similar size; on ω_c, thresholds buy several times more.") else ""`
 
 Each threshold structure that is fit both ways also gives a paired comparison, table by table: the same thresholds, with one slope or with item slopes.
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: the gain from item slopes, table by table"}
 
 ```{r}
 #| label: fig-slopes
@@ -851,6 +891,8 @@ if (cache_ok) {
              c("ω_t gain from item slopes (item slopes − one slope)", "ω_c gain from item slopes (item slopes − one slope)"), 520)
 }
 ```
+
+:::
 
 `r if (cache_ok) paste0("Item slopes improve held-out predictions in ", pct(min(slope_win$win)), " to ", pct(max(slope_win$win)), " of tables on ω_t and ", pct(min(slope_win_c$win)), " to ", pct(max(slope_win_c$win)), " on ω_c, depending on the threshold structure. On ω_t: ", paste0(pct(slope_win$win), " (", slope_win$structure, ")", collapse = "; "), ".") else ""`
 
