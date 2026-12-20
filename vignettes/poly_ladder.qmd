@@ -281,6 +281,8 @@ The ladder and its spurs. Each rung (blue) contains the one below it; each spur 
 
 Polytomous IRT offers a long ladder of models. At the bottom, a binomial model treats a K-category item as K − 1 coin flips with the same success probability, so a single location and slope fix the whole category distribution. At the top, the nominal response model [@bock1972] gives every category its own slope and intercept. In between sit the rating-scale model [@andrich1978] and the partial credit model [@masters1982], their generalized versions with item slopes [@muraki1992], and the graded response model [@samejima1969].
 
+A ladder is one way to arrange these models, and it builds on earlier ways of organising them. @thissen1986taxonomy sort models by the form of their response probabilities: "difference" models such as the graded response model, "divide-by-total" models, and "left-side added" models for guessing. They also show that the divide-by-total models (the binomial trials model of @masters1984, the rating-scale and partial credit models, a partial credit model with item slopes, which they suggest, and the nominal model) are all constrained versions of the nominal model, so they form nested sequences; the ladder below is one such sequence. @tutz2020taxonomy, and the chapter in @tutz2025, sort models instead by how they are built from binary models: cumulative models split the categories unconditionally, while adjacent-category and sequential models split them conditionally, a class he extends to hierarchically structured and tree models. In his scheme the structure defines the type, and different parameterizations generate hierarchies within each type. The ladder is such a hierarchy within the adjacent-category type; the spurs are where models leave it, toward cumulative, sequential and tree structures.
+
 
 Picking a rung is usually done one dataset at a time, with in-sample fit statistics. This page asks the question across many IRW tables at once, and judges each rung by how well it predicts responses it has not seen. Three questions organise it:
 
@@ -384,7 +386,7 @@ $$
 \log P_j(k \mid \theta) = \log\binom{m}{k} + \nu_j\, q_2(k) + \lambda_j\, q_3(k) + k\,(a_j\theta - b_j) + \text{const},
 $$
 
-where $q_2$ and $q_3$ are the orthonormal quadratic and cubic contrasts over $k = 0, \dots, m$. The **dispersion** $\nu_j$ makes the category distribution more peaked ($\nu < 0$) or more spread toward the ends ($\nu > 0$) than the binomial allows; the **skew** $\lambda_j$ tilts it. Neither moves the item's location. The ladder fits a shared $\nu$, an item $\nu$, and item $\nu$ and $\lambda$. With item $\nu$ and $\lambda$ at K = 4, the model has the same number of parameters as the GPCM and is the same model, written differently; at larger K it has fewer parameters per item than the GPCM.
+where $q_2$ and $q_3$ are the orthonormal quadratic and cubic contrasts over $k = 0, \dots, m$. This is the binomial trials model with polynomial contrasts added to its category intercepts, a reduced-rank constraint of the kind @thissen1986taxonomy describe, and close to the dispersion and asymmetry that @andrich1982 and @andrich1985 gave the thresholds of the rating-scale model. The **dispersion** $\nu_j$ makes the category distribution more peaked ($\nu < 0$) or more spread toward the ends ($\nu > 0$) than the binomial allows; the **skew** $\lambda_j$ tilts it. Neither moves the item's location. The ladder fits a shared $\nu$, an item $\nu$, and item $\nu$ and $\lambda$. With item $\nu$ and $\lambda$ at K = 4, the model has the same number of parameters as the GPCM and is the same model, written differently; at larger K it has fewer parameters per item than the GPCM.
 
 The widget, carried over from the earlier shape-ladder page, shows one item: its category curves, where adjacent curves cross (the thresholds), and its expected score. Dashed lines are the binomial item with the same slope and location. "CMB" switches the dispersion to the Conway–Maxwell–binomial form, $P(k) \propto \binom{m}{k}^{\nu} p^k (1-p)^{m-k}$, which scales the binomial's threshold gaps rather than adding a constant to each; the fits here use the contrast form.
 
@@ -1666,7 +1668,9 @@ if (ordreg_ok) {
 }
 ```
 
-`r if (ordreg_ok) paste0("Over ", format(nrow(od), big.mark = ","), " items in ", n_distinct(od$table), " tables, disordered items gain more from the nominal model on ω_c than ordered items in the same table, and the gap is unchanged when the controls are added (", ordreg[["ω_c"]][2], " without and ", ordreg[["ω_c, controls"]][2], " with). Sparse categories do not explain it. On ω_t there is no difference by class; there the nominal model gains more on items whose least-used category is rarer (", ordreg[["ω_t, controls"]][3], " per unit of log share).") else ""`
+@garciaperez2017 gives a reason for caution. Simulating items whose categories are ordered by construction and fitting the nominal model, he finds it often returns category slopes out of order, especially for rarely used categories and skewed response distributions, and concludes that nominal-model fits are too prone to flag ordered items as disordered. Disordered items here do have rarer least-used categories than ordered ones (a median share of `r if (ord_ok && file.exists("poly_ladder_data/catshare.csv")) { cs_ <- read.csv("poly_ladder_data/catshare.csv") %>% inner_join(ord %>% select(table, item, class), by = c("table", "item")); paste0(pct(median(cs_$min_share[cs_$class == "disordered"])), " against ", pct(median(cs_$min_share[cs_$class == "ordered"]))) } else ""`). So the shares of disordered items in this section are best read as upper bounds on how often the categories are really out of order.
+
+`r if (ordreg_ok) paste0("Over ", format(nrow(od), big.mark = ","), " items in ", n_distinct(od$table), " tables, disordered items gain more from the nominal model on ω_c than ordered items in the same table, and the gap is unchanged when the controls are added (", ordreg[["ω_c"]][2], " without and ", ordreg[["ω_c, controls"]][2], " with). The share of responses in the least-used category does not account for it. On ω_t there is no difference by class; there the nominal model gains more on items whose least-used category is rarer (", ordreg[["ω_t, controls"]][3], " per unit of log share).") else ""`
 
 ```{r}
 #| label: order-boot
@@ -1682,7 +1686,7 @@ if (length(ob_files) > 20) {
   cat(paste0("Is the classification itself stable? On a random ", n_distinct(ob$table), " of these tables (", format(nrow(ob), big.mark = ","), " items), the nominal model was refit to 20 bootstrap resamples of the training respondents. ",
     "An item keeps its class in at least 80% of resamples for ", st(og("disordered")), " of disordered items, ", st(og("ordered")), " of ordered items and ", st(og("reversed")), " of reversed items, ",
     "and more often in larger tables (", pct(obn$s[1]), " of items in tables with fewer than 500 respondents, ", pct(obn$s[3]), " with 2,000 or more). ",
-    "Most disordered items are disordered in the data, not by chance in one fit.\n\n"))
+    "The classification is stable under resampling, then, but stable is not the same as correct: an artifact of fitting the nominal model would also repeat from one resample to the next.\n\n"))
 }
 ```
 
@@ -1818,6 +1822,7 @@ if (exists("dec_ok") && dec_ok) { dg <- dec[dec$ref == "gpcm", ]; paste0("- **Wh
 ## Credits
 
 - [Sanford Student](https://www.cehd.udel.edu/faculty-bio/sanford-r-student/) (University of Delaware) wrote the coarsened linear factor model and fit it to the earlier 150-table run, and suggested on #507 setting the traditional fit statistics beside the IMV and regressing the gains on model features.
+- Josh Gilbert gave feedback on the draft.
 
 ## Code
 
