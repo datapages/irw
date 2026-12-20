@@ -301,7 +301,7 @@ pool <- subset(metadata, n_categories >= 3 & n_categories <= 11 & n_participants
 # the 140 tables of an earlier 150-table run are forced in. See poly_ladder_sample.R.
 ```
 
-The pool is every IRW table with 3 to 11 response categories, at least 200 respondents and 3 items, density of at least .5, and no repeated measures. The current pass sampled 1,000 tables from this pool, taking at most one table per source (paper DOI) on its first pass, so that studies split into many short subscales do not dominate, stratified by the number of categories. `r if (cache_ok) { n_new <- n_distinct(pooled$table[pooled$run == "new"]); paste0("Results cover ", format(n_pooled, big.mark = ","), " tables: ", n_new, " from the current pass (the other 27 failed: 21 because fewer than three items showed every category in training, 3 because people answered the same item more than once (several raters or occasions), 2 with no response column, and 1, the SAPA personality table, because it was too large for the machine used) and ", n_pooled - n_new, " fit only in an earlier pass of the same pipeline (see @sec-two-passes).") } else ""`
+The pool is every IRW table with 3 to 11 response categories, at least 200 respondents and 3 items, density of at least .5, and no repeated measures. The current pass sampled 1,000 tables from this pool, taking at most one table per source (paper DOI) on its first pass, so that studies split into many short subscales do not dominate, stratified by the number of categories. `r if (cache_ok) { n_new <- n_distinct(pooled$table[pooled$run == "new"]); paste0("Results cover ", format(n_pooled, big.mark = ","), " tables: ", n_new, " from the current pass (the other 27 failed: 21 because fewer than three items showed every category in training, 3 because people answered the same item more than once (several raters or occasions), 2 with no response column, and 1, the SAPA personality table, left out because it is too large to fit with this pipeline) and ", n_pooled - n_new, " fit only in an earlier pass of the same pipeline (see @sec-two-passes).") } else ""`
 
 The findings describe this pool and this prediction task. Tables with two categories, fewer than 200 respondents, repeated measures or many missing responses are outside it, as are items whose number of categories differs from the table's most common one.
 
@@ -1175,7 +1175,7 @@ if (cache_ok && "RMSEA" %in% names(ok)) {
 }
 ```
 
-::: {.callout-note collapse="true" appearance="simple" title="Expand: traditional fit statistics beside the IMV, and a regression on model features (suggested on #507)"}
+::: {.callout-note collapse="true" appearance="simple" title="Expand: traditional fit statistics beside the IMV, and a regression on model features (suggested by Sanford Student on #507)"}
 
 Two further views of the same fits. First, the usual in-sample criteria and fit statistics, model by model, beside the IMV. Ranks are within a table among the twelve core models (1 = best) and averaged over tables; RMSEA, CFI and the S-X2 misfit share are medians over the tables with at most 30 fitted items.
 
@@ -1682,11 +1682,29 @@ if (length(ob_files) > 20) {
   cat(paste0("Is the classification itself stable? On a random ", n_distinct(ob$table), " of these tables (", format(nrow(ob), big.mark = ","), " items), the nominal model was refit to 20 bootstrap resamples of the training respondents. ",
     "An item keeps its class in at least 80% of resamples for ", st(og("disordered")), " of disordered items, ", st(og("ordered")), " of ordered items and ", st(og("reversed")), " of reversed items, ",
     "and more often in larger tables (", pct(obn$s[1]), " of items in tables with fewer than 500 respondents, ", pct(obn$s[3]), " with 2,000 or more). ",
-    "Most disordered items are disordered in the data, not by chance in one fit.
-
-"))
+    "Most disordered items are disordered in the data, not by chance in one fit.\n\n"))
 }
 ```
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: category ordering by the number of categories"}
+
+```{r}
+#| label: tbl-order-k
+#| tbl-cap: "Category ordering by number of categories K, current pass: items, the share classed as disordered and as reversed, and the share of items of each class on which the nominal model beats the GRM on ω_c. Tables whose most common K is 2, where an item cannot be disordered, are left out."
+#| echo: false
+
+if (ord_ok) {
+  ordk <- ord %>% mutate(Kb = cut(K, c(2, 3, 4, 5, 6, 7, Inf), labels = c("3", "4", "5", "6", "7", "8 or more"))) %>% filter(!is.na(Kb))
+  ordk %>% group_by(K = Kb) %>%
+    summarise(Items = n(), Tables = n_distinct(table), Disordered = pct(mean(class == "disordered")), Reversed = pct(mean(class == "reversed")),
+              `Nominal wins: disordered` = pct(mean(imv_c[class == "disordered"] > 0, na.rm = TRUE)),
+              `Nominal wins: ordered` = pct(mean(imv_c[class == "ordered"] > 0, na.rm = TRUE)), .groups = "drop") %>% knitr::kable()
+}
+```
+
+`r if (ord_ok) { dk <- ordk %>% group_by(Kb) %>% summarise(d = mean(class == "disordered"), n = n(), .groups = "drop"); paste0("More categories give more adjacent pairs that can fall out of order, so the share of disordered items rises with K: from ", pct(dk$d[1]), " at K = 3 to ", pct(dk$d[nrow(dk)]), " at K of 8 or more. The class is therefore not comparable across K, which is one reason the regression above compares items within the same table.") } else ""`
+
+:::
 
 ## Computation
 
@@ -1796,6 +1814,10 @@ if (exists("dec_ok") && dec_ok) { dg <- dec[dec$ref == "gpcm", ]; paste0("- **Wh
 }
 ```
 
+
+## Credits
+
+- [Sanford Student](https://www.cehd.udel.edu/faculty-bio/sanford-r-student/) (University of Delaware) wrote the coarsened linear factor model and fit it to the earlier 150-table run, and suggested on #507 setting the traditional fit statistics beside the IMV and regressing the gains on model features.
 
 ## Code
 
