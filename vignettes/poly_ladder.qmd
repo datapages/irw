@@ -562,7 +562,7 @@ Start from the evenly spaced slopes (a GPCM item) and swap the slopes of categor
 
 In each table, 20% of the observed person × item responses are held out at random, with a seed fixed by the table's name. **Every model is fit to the other 80%**, and so is every fit statistic. A held-out response is predicted from the person's EAP θ, estimated from their training responses, and the trained item parameters. Models are fit only to items that show all K categories in training (the rating-scale models cannot be estimated otherwise), and every model is scored on exactly the same held-out responses.
 
-This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That can cost the most flexible models more than the stiffer ones; a check that averages over θ instead is being run on 200 tables. Nor does a model's predictive rank here say anything about construct validity, about what the trait means, or about which model to use for another purpose; those need other evidence. Each table has one random holdout; @sec-two-passes checks how much the results depend on it.
+This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That costs the flexible models more than the binomial 2PL, mostly in tables with few items; @sec-integrated repeats the scoring with predictions averaged over each person's posterior on about 200 tables. Nor does a model's predictive rank here say anything about construct validity, about what the trait means, or about which model to use for another purpose; those need other evidence. Each table has one random holdout; @sec-two-passes checks how much the results depend on it.
 
 ```{r}
 #| label: per-table
@@ -671,6 +671,63 @@ if (cache_ok) {
     arrange(desc(mt)) %>% mutate(Model = LADDER$label[match(model, LADDER$model)]) %>%
     select(Model, `All fits`, `Converged only`, `Common tables`) %>%
     rename_with(~ paste0("Common tables (", length(common_t), ")"), `Common tables`) %>% knitr::kable()
+}
+```
+
+### Plugging in θ or averaging over it {#sec-integrated}
+
+```{r}
+#| label: dec-load
+#| echo: false
+
+dec_files <- list.files("poly_ladder_data/fits_decomp", "\\.rds$", full.names = TRUE)
+dec_ok <- length(dec_files) > 20
+mlab <- c(binom_2pl = "Binomial 2PL", gpcm = "GPCM", grm = "GRM", nominal = "Nominal")
+if (dec_ok) {
+  dec_all <- lapply(dec_files, readRDS)
+  dec <- bind_rows(lapply(dec_all, `[[`, "res")) %>% filter(K > 2)
+  dint <- bind_rows(lapply(dec_all, `[[`, "res_int"))
+  dnob <- bind_rows(lapply(dec_all, `[[`, "by_nobs"))
+  dec_tabs <- n_distinct(dint$table)
+}
+```
+
+`r if (dec_ok) paste0("The main pass predicts each held-out answer from the person's EAP θ. On a random ", dec_tabs, " of the current-pass tables, the binomial 2PL, GPCM, GRM and nominal model were refit and their held-out answers predicted a second way: averaging the category probabilities over the person's whole posterior for θ (61 points from −6 to 6, standard normal prior). @tbl-integrated compares the two.") else ""`
+
+```{r}
+#| label: tbl-integrated
+#| tbl-cap: "Plug-in against posterior-averaged prediction, current-pass tables. Median gain over the binomial 2PL under each kind of prediction, the median change, and the share of tables where averaging helps the model more than it helps the binomial 2PL."
+#| echo: false
+
+if (dec_ok) {
+  w_int <- dint %>% filter(model != "binom_2pl") %>% mutate(dc = imv_c_int - imv_c_plugin, dt = imv_t_int - imv_t_plugin)
+  w_int %>% group_by(Model = mlab[model]) %>%
+    summarise(`ω_t, plug-in` = f4(median(imv_t_plugin)), `ω_t, averaged` = f4(median(imv_t_int)), `Change in ω_t` = f4(median(dt)),
+              `ω_c, plug-in` = f4(median(imv_c_plugin)), `ω_c, averaged` = f4(median(imv_c_int)), `Change in ω_c` = f4(median(dc)),
+              `Helps more than for the 2PL (ω_c)` = pct(mean(dc > 0)), .groups = "drop") %>% knitr::kable()
+}
+```
+
+```{r}
+#| label: integrated-narr
+#| echo: false
+#| output: asis
+
+if (dec_ok) {
+  ji <- dec %>% distinct(table, n_items)
+  jb <- w_int %>% left_join(ji, by = "table") %>% filter(!is.na(n_items)) %>%
+    mutate(Jb = cut(n_items, c(0, 5, 10, 20, Inf), labels = c("5 or fewer", "6 to 10", "11 to 20", "more than 20"))) %>%
+    group_by(Jb) %>% summarise(n = n_distinct(table), dc = median(dc), .groups = "drop")
+  rk <- dint %>% filter(model != "binom_2pl") %>% group_by(table) %>%
+    summarise(t = model[which.max(imv_t_plugin)] == model[which.max(imv_t_int)], c = model[which.max(imv_c_plugin)] == model[which.max(imv_c_int)])
+  bb <- dnob %>% group_by(model, band) %>% summarise(d = sum((ll_int - ll_plugin) * n) / sum(n), .groups = "drop")
+  bv <- function(m, b) sprintf("%.3f", bb$d[bb$model == m & bb$band == b])
+  cat(paste0("Averaging over θ improves the held-out predictions of every model. Whether it helps a flexible model more than the binomial 2PL varies: it does in ", pct(min(tapply(w_int$dc > 0, w_int$model, mean))), " to ", pct(max(tapply(w_int$dc > 0, w_int$model, mean))), " of tables, and the flexible models' median gains rise. The change is concentrated in short tests: the median change in the GPCM, GRM and nominal model's ω_c is ",
+    f4(jb$dc[1]), " in tables with five or fewer items, ", f4(jb$dc[2]), " with six to ten, and ", f4(jb$dc[4]), " with more than twenty. ",
+    "The same pattern shows by person: the mean held-out log score per answer rises by ", bv("binom_2pl", "1-3"), " for the binomial 2PL and ", bv("gpcm", "1-3"), " to ", bv("grm", "1-3"),
+    " for the flexible models when the person gave one to three training answers, and by ", bv("binom_2pl", "13+"), " and about ", bv("gpcm", "13+"), " when they gave thirteen or more. ",
+    "The model with the highest ω_t is the same under both kinds of prediction in ", pct(mean(rk$t)), " of tables (", pct(mean(rk$c)), " on ω_c). ",
+    "So the plug-in scoring on this page understates the flexible models' advantage in very short tests and makes little difference in long ones. Where the top models are close, it can swap them; the medians in the table above keep the GRM, GPCM and nominal model within a few thousandths of each other either way.\n\n"))
 }
 ```
 
@@ -1489,7 +1546,43 @@ if (cache_ok && file.exists("poly_ladder_data/paper434_rescored.rds")) {
   cm <- function(m, v, f = mean) f(cache$results[[v]][cache$results$model == m & is.na(cache$results$error)], na.rm = TRUE)
   cat(paste0("The rescoring reproduces their headline numbers: mean GPCM gains over the binomial 2PL of ", f3(bm("gpcm", "imv_c")), " on ω_c and ", f3(bm("gpcm", "imv_t")), " on ω_t (they report .051 and .029). On the current pass the same means are a little lower, ", f3(cm("gpcm", "imv_c")), " and ", f3(cm("gpcm", "imv_t")), ", and the medians about half of that. Both analyses find a large gain on ω_c and a smaller one on ω_t. Both also find three models tied at the top: in their supplement the GRM, the sequential model and the GPCM are within 0.008 of one another on either index, and here, on the ", sum(is.finite(sq)), " tables where both were fit, the sequential model's median ω_t difference from the GRM is ", f4(median(sq, na.rm = TRUE)), " and it predicts better in ", pct(mean(sq > 0, na.rm = TRUE)), " of them.\n\n",
   "One comparison is less settled. Against a prevalence baseline, they find the binomial 2PL level with the PCM on ω_c and ahead of it on ω_t. Scored head to head on their tables, the PCM is ahead of the binomial 2PL on ω_c (mean ", f3(bm("pcm", "imv_c")), ") and behind it on ω_t (", f3(bm("pcm", "imv_t")), "). On the current pass the PCM is again ahead on ω_c (mean ", f3(cm("pcm", "imv_c")), ") and, on ω_t, slightly ahead on average but level at the median (mean ", f3(cm("pcm", "imv_t")), ", median ", f3(cm("pcm", "imv_t", median)), "). So the ω_t comparison of one slope with free thresholds against item slopes with binomial thresholds depends on the tables; the ω_c comparison does not.\n\n",
-  "Their simulations split the binomial's loss into a structural part (the shape of the category distribution, which no link function can fix) and a link part, and found 86% to 96% of it structural. An empirical version of that split, with fitted reference models standing in for the truth, is being computed for this page.\n\n"))
+  "Their simulations split the binomial's loss into a structural part (the shape of the category distribution, which no link function can fix) and a link part, and found 86% to 96% of it structural. @sec-decomp gives an empirical version of that split.\n\n"))
+}
+```
+
+### Structure or link? An empirical split {#sec-decomp}
+
+The binomial-model paper's Equation 16 splits what a binomial model loses against the true distribution into two parts. The **structural** part is what any binomial loses even with the right mean, because its category probabilities follow a fixed shape. The **link** part is what it loses by getting the mean wrong. With data there is no true distribution, so a fitted flexible model (the GPCM, the GRM or the nominal model) stands in for it. For each held-out answer, take the reference model's expected score and build the binomial with that mean. Then the binomial 2PL's shortfall against the reference, in held-out log loss, splits exactly: from the 2PL to the mean-matched binomial is the link part, and from the mean-matched binomial to the reference is the structural part. Both parts use held-out answers. The link part also carries any difference between the two models' estimates of θ, so it can be negative: the 2PL's predicted mean can be closer to the held-out answers than the reference's.
+
+```{r}
+#| label: tbl-decomp
+#| tbl-cap: "The binomial 2PL's held-out shortfall against three reference models, split into structural and link parts, on current-pass tables with at least three categories. Log loss per held-out answer (medians over tables); the structural share per table (median, with 10th and 90th percentiles) and pooled over tables; and the share of tables where the link part is negative."
+#| echo: false
+
+if (dec_ok) {
+  dec %>% group_by(Reference = mlab[ref]) %>%
+    summarise(Tables = n(), `Total` = f4(median(total)), `Structural` = f4(median(structural)), `Link` = f4(median(link)),
+              `Structural share` = paste0(pct(median(structural / total)), " [", pct(quantile(structural / total, .1)), ", ", pct(quantile(structural / total, .9)), "]"),
+              `Pooled share` = pct(sum(structural) / sum(total)), `Link < 0` = pct(mean(link < 0)), .groups = "drop") %>% knitr::kable()
+}
+```
+
+```{r}
+#| label: decomp-narr
+#| echo: false
+#| output: asis
+
+if (dec_ok) {
+  dg <- dec %>% filter(ref == "gpcm")
+  dk <- dg %>% mutate(Kb = cut(K, c(2, 4, 5, 7, Inf), labels = c("3 or 4", "5", "6 or 7", "8 or more"))) %>% group_by(Kb) %>%
+    summarise(n = n(), tot = median(total), sh = sum(structural) / sum(total), .groups = "drop")
+  imo <- dec %>% filter(table == "imos_1994", ref == "gpcm")
+  cat(paste0("Most of what the binomial 2PL gives up is structural: across ", nrow(dg), " tables, the median table's shortfall against the GPCM is ", pct(median(dg$structural / dg$total)),
+    " structural, and pooled over tables ", pct(sum(dg$structural) / sum(dg$total)), ". The other references give the same picture. In the paper's simulations, where the truth was known, the structural share was 86% to 96%. ",
+    "A share above 100% means the link part is negative. Getting the mean right is the smaller problem: in ", pct(mean(dg$link < 0)), " of tables the 2PL's mean is, if anything, the better one. ",
+    "The shortfall grows with the number of categories (median ", f4(dk$tot[1]), " per answer with three or four categories, ", f4(dk$tot[3]), " with six or seven), and with it the room for a binomial's fixed shape to go wrong. ",
+    if (nrow(imo) == 1) paste0("For imos_1994, the U-shaped table in the worked examples, the split is ", f4(imo$structural), " structural and ", f4(imo$link), " link. ") else "",
+    "The shape models on the ladder are aimed at the structural part: freeing the binomial's dispersion and skew changes the shape of the category distribution, not its mean.\n\n"))
 }
 ```
 
@@ -1573,7 +1666,27 @@ if (ordreg_ok) {
 }
 ```
 
-`r if (ordreg_ok) paste0("Over ", format(nrow(od), big.mark = ","), " items in ", n_distinct(od$table), " tables, disordered items gain more from the nominal model on ω_c than ordered items in the same table, and the gap is unchanged when the controls are added (", ordreg[["ω_c"]][2], " without and ", ordreg[["ω_c, controls"]][2], " with). Sparse categories do not explain it. On ω_t there is no difference by class; there the nominal model gains more on items whose least-used category is rarer (", ordreg[["ω_t, controls"]][3], " per unit of log share). How stable the classification itself is under resampling is being checked on 100 tables.") else ""`
+`r if (ordreg_ok) paste0("Over ", format(nrow(od), big.mark = ","), " items in ", n_distinct(od$table), " tables, disordered items gain more from the nominal model on ω_c than ordered items in the same table, and the gap is unchanged when the controls are added (", ordreg[["ω_c"]][2], " without and ", ordreg[["ω_c, controls"]][2], " with). Sparse categories do not explain it. On ω_t there is no difference by class; there the nominal model gains more on items whose least-used category is rarer (", ordreg[["ω_t, controls"]][3], " per unit of log share).") else ""`
+
+```{r}
+#| label: order-boot
+#| echo: false
+#| output: asis
+
+ob_files <- list.files("poly_ladder_data/order_boot", "\\.rds$", full.names = TRUE)
+if (length(ob_files) > 20) {
+  ob <- bind_rows(lapply(ob_files, readRDS))
+  og <- function(cl) ob[ob$class == cl, ]
+  st <- function(d) pct(mean(d$stability >= .8, na.rm = TRUE))
+  obn <- ob %>% mutate(Nb = cut(N, c(0, 499, 1999, Inf))) %>% group_by(Nb) %>% summarise(s = mean(stability >= .8, na.rm = TRUE), .groups = "drop")
+  cat(paste0("Is the classification itself stable? On a random ", n_distinct(ob$table), " of these tables (", format(nrow(ob), big.mark = ","), " items), the nominal model was refit to 20 bootstrap resamples of the training respondents. ",
+    "An item keeps its class in at least 80% of resamples for ", st(og("disordered")), " of disordered items, ", st(og("ordered")), " of ordered items and ", st(og("reversed")), " of reversed items, ",
+    "and more often in larger tables (", pct(obn$s[1]), " of items in tables with fewer than 500 respondents, ", pct(obn$s[3]), " with 2,000 or more). ",
+    "Most disordered items are disordered in the data, not by chance in one fit.
+
+"))
+}
+```
 
 ## Computation
 
