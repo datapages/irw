@@ -321,7 +321,7 @@ pool <- subset(metadata, n_categories >= 3 & n_categories <= 11 & n_participants
 # the 140 tables of an earlier 150-table run are forced in. See poly_ladder_sample.R.
 ```
 
-We draw from the population of IRW tables eligible for this study: every IRW table with 3 to 11 response categories, at least 200 respondents and 3 items, density of at least .5, and no repeated measures. The current pass sampled 1,000 tables from this pool, taking at most one table per source (paper DOI) on its first pass, so that studies split into many short subscales do not dominate, stratified by the number of categories. `r if (cache_ok) { n_new <- n_distinct(pooled$table[pooled$run == "new"]); paste0("Results cover ", format(n_pooled, big.mark = ","), " tables: ", n_new, " from the current pass (the other 27 failed: 21 because fewer than three items showed every category in training, 3 because people answered the same item more than once (several raters or occasions), 2 with no response column, and 1, the SAPA personality table, left out because it is too large to fit with this pipeline) and ", n_pooled - n_new, " fit only in an earlier pass of the same pipeline (see @sec-two-passes).") } else ""`
+We draw from the population of IRW tables eligible for this study: every IRW table with 3 to 11 response categories, at least 200 respondents and 3 items, density of at least .5, and no repeated measures. The current pass sampled 1,000 tables from this pool, taking at most one table per source (paper DOI) on its first pass, so that studies split into many short subscales do not dominate, stratified by the number of categories. `r if (cache_ok) { n_new <- n_distinct(pooled$table[pooled$run == "new"]); paste0("Results cover ", format(n_pooled, big.mark = ","), " tables: ", n_new, " from the current pass (the other 27 failed: 21 because fewer than three items showed every category in training, 3 because people answered the same item more than once (several raters or occasions), 2 with no response column, and 1, the SAPA personality table, left out because it is too large to fit with this pipeline) and ", n_pooled - n_new, " fit only in an earlier pass of the same pipeline (see @sec-holdout).") } else ""`
 
 The findings describe this pool and this prediction task. Tables with two categories, fewer than 200 respondents, repeated measures or many missing responses are outside it, as are items whose number of categories differs from the table's most common one.
 
@@ -590,11 +590,11 @@ Start from the evenly spaced slopes (a GPCM item) and swap the slopes of categor
 
 ## Fitting and scoring
 
-### Training and held-out data
+### Training and held-out data {#sec-holdout}
 
 In each table, 20% of the observed person × item responses are held out at random, with a seed fixed by the table's name. **Every model is fit to the other 80%**, and so is every fit statistic. A held-out response is predicted from the person's EAP θ, estimated from their training responses, and the trained item parameters. Models are fit only to items that show all K categories in training (the rating-scale models cannot be estimated otherwise), and every model is scored on exactly the same held-out responses.
 
-This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That costs the flexible models more than the binomial 2PL, mostly in tables with few items; below, the scoring is repeated with predictions averaged over each person's posterior on about 200 tables. Nor does a model's predictive rank here say anything about construct validity, about what the trait means, or about which model to use for another purpose; those need other evidence. Each table has one random holdout; @sec-two-passes checks how much the results depend on it.
+This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That costs the flexible models more than the binomial 2PL, mostly in tables with few items; below, the scoring is repeated with predictions averaged over each person's posterior on about 200 tables. Nor does a model's predictive rank here say anything about construct validity, about what the trait means, or about which model to use for another purpose; those need other evidence. Each table has one random holdout; a box at the end of this section checks how much the results depend on it.
 
 ```{r}
 #| label: per-table
@@ -631,7 +631,7 @@ if (hs_ok) {
 }
 ```
 
-`r if (cache_ok) paste0("The results pool two passes of this pipeline, the current one and an earlier one on IRW as of mid-2026, using the current fit of a table and model where there is one (@sec-two-passes). They do not hinge on which 20% is held out. ", if (hs_ok) paste0("On ", n_distinct(s12_s$table), " tables refit with a second, independent random holdout, per-table ω_t correlates ", round(cor(s12_s$imv_t, s12_s$imv_t2), 2), " with the first") else "", if (nrow(rep_s)) paste0(if (hs_ok) "; on the " else "On the ", n_distinct(rep_s$table), " tables fit in both passes it correlates ", round(cor(rep_s$now, rep_s$then), 2)) else "", ". ", if (hs_ok) paste0("Which single model comes out on top in a table is much less stable (the same one in ", pct(same_s), " of tables), because the leading models are close.") else "") else ""`
+`r if (cache_ok) paste0("The results pool two passes of this pipeline, the current one and an earlier one on IRW as of mid-2026, using the current fit of a table and model where there is one (see the last box below). They do not hinge on which 20% is held out. ", if (hs_ok) paste0("On ", n_distinct(s12_s$table), " tables refit with a second, independent random holdout, per-table ω_t correlates ", round(cor(s12_s$imv_t, s12_s$imv_t2), 2), " with the first") else "", if (nrow(rep_s)) paste0(if (hs_ok) "; on the " else "On the ", n_distinct(rep_s$table), " tables fit in both passes it correlates ", round(cor(rep_s$now, rep_s$then), 2)) else "", ". ", if (hs_ok) paste0("Which single model comes out on top in a table is much less stable (the same one in ", pct(same_s), " of tables), because the leading models are close.") else "") else ""`
 
 ```{r}
 #| label: dec-load
@@ -730,8 +730,6 @@ if (file.exists(sim_path)) {
 `r if (file.exists(sim_path)) paste0("Fitted to the same simulated K = 4 GPCM data, the binomial + item ν, λ model and the GPCM reach log-likelihoods of ", round(sim$k4[["logLik_s_inl"]], 2), " and ", round(sim$k4[["logLik_gpcm"]], 2), ", and their category probabilities differ by at most ", signif(sim$k4[["max_dP"]], 2), ": the same model, as it should be.") else ""`
 
 ::::
-
-### One set of results from two passes {#sec-two-passes}
 
 :::: {.callout-note collapse="true" appearance="simple" title="Expand: the two passes, a second random holdout, and fits that did not converge"}
 
@@ -1376,7 +1374,7 @@ if (cache_ok) {
 }
 ```
 
-`r if (cache_ok) paste0("Picking the same single winner is a demanding test when the top models are close (@sec-two-passes), so @fig-rank asks instead whether BIC and ω_t put all twelve core models in a similar order. Broadly, they do. The median rank correlation is ", sprintf("%.2f", median(rk$rho, na.rm = TRUE)), ", and it is negative in ", pct(mean(rk$rho < 0, na.rm = TRUE)), " of tables. It rises with the number of respondents (correlation with log N: ", sprintf("%.2f", cor(rk$rho, log(rk$N), use = "complete.obs")), "). BIC and ω_t agree on the broad order of the models more than on which one is best.") else ""`
+`r if (cache_ok) paste0("Picking the same single winner is a demanding test when the top models are close (see the second-holdout box in @sec-holdout), so @fig-rank asks instead whether BIC and ω_t put all twelve core models in a similar order. Broadly, they do. The median rank correlation is ", sprintf("%.2f", median(rk$rho, na.rm = TRUE)), ", and it is negative in ", pct(mean(rk$rho < 0, na.rm = TRUE)), " of tables. It rises with the number of respondents (correlation with log N: ", sprintf("%.2f", cor(rk$rho, log(rk$N), use = "complete.obs")), "). BIC and ω_t agree on the broad order of the models more than on which one is best.") else ""`
 
 ```{r}
 #| label: fig-rank
@@ -1763,7 +1761,7 @@ kd %>% rowwise() %>% mutate(
   knitr::kable()
 ```
 
-Three of their further findings line up with this page. First, which of two close models predicts better is not stable: across the five folds of a table, the difference between the GPCM and the GRM on ω_t varies by about 0.0014, more than three times its median. This page's second holdout shows the same thing across all the models (@sec-two-passes). Second, the BIC is decisive between the GRM and the GPCM in 97% of their tables, and in 35% it is decisive while the two models' ω_t differs by less than 0.001; here BIC and ω_t pick the same model in `r if (cache_ok) pct(agree_bic) else "—"` of tables. Third, the nominal model's gains on ω_c sit in an upper tail (more than 0.025 in the best tenth of tables), and their example is an item whose nominal category slopes rise, fall and rise again. The category-ordering check below finds the same pattern across items: the nominal model's gains concentrate on items whose category slopes are out of order. For scale, they note that an ω_t of 0.0004 is what a model gains over a copy of itself with every threshold moved by about 0.06 logits.
+Three of their further findings line up with this page. First, which of two close models predicts better is not stable: across the five folds of a table, the difference between the GPCM and the GRM on ω_t varies by about 0.0014, more than three times its median. This page's second holdout shows the same thing across all the models (see the second-holdout box in @sec-holdout). Second, the BIC is decisive between the GRM and the GPCM in 97% of their tables, and in 35% it is decisive while the two models' ω_t differs by less than 0.001; here BIC and ω_t pick the same model in `r if (cache_ok) pct(agree_bic) else "—"` of tables. Third, the nominal model's gains on ω_c sit in an upper tail (more than 0.025 in the best tenth of tables), and their example is an item whose nominal category slopes rise, fall and rise again. The category-ordering check below finds the same pattern across items: the nominal model's gains concentrate on items whose category slopes are out of order. For scale, they note that an ω_t of 0.0004 is what a model gains over a copy of itself with every threshold moved by about 0.06 logits.
 
 @rivadeneira2026 fit it to multiple-choice options and found that mirt's default parameterization, which writes each category slope as $a_1$ times a category weight, can stop below the maximum while reporting convergence; they fix $a_1 = 1$ and estimate the slopes directly, as this page does. This run also fits the default as a check:
 

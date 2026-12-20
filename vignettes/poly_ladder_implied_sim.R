@@ -35,6 +35,14 @@ one_sim <- function(tab) {
     PP <- list(); conv <- c()
     for (id in names(FITS)) {
       fit <- tryCatch(FITS[[id]](strain[, keep2, drop = FALSE]), error = function(e) NULL); if (is.null(fit)) next
+      # mirt's default BFGS M-step can run off to a NaN log-likelihood while reporting convergence
+      # (doustmohammadian_2017_fnlit, GRM on GRM-simulated data); refit that one with nlminb, else drop it.
+      if (!is.finite(extract.mirt(fit, "logLik"))) {
+        fit <- tryCatch(mirt(strain[, keep2, drop = FALSE], 1, c(gpcm = "gpcm", grm = "graded")[[id]], verbose = FALSE,
+                             technical = TECH, optimizer = "nlminb"), error = function(e) NULL)
+        if (is.null(fit) || !is.finite(extract.mirt(fit, "logLik"))) next
+        message("  nlminb refit: ", tab, " dgm ", dgm, " fit ", id)
+      }
       conv[id] <- extract.mirt(fit, "converged")
       PP[[paste0("ll_", id)]] <- held_out(fit, strain, cells, d$K, keep2)
       PP[[paste0("lli_", id)]] <- held_out_int(fit, strain, cells, d$K, keep2)
