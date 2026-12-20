@@ -1108,6 +1108,55 @@ if (cache_ok) {
 
 `r if (cache_ok) { k <- function(l, ix, col) kc_tab[[col]][kc_tab$Comparison == l & kc_tab$Index == ix]; paste0("The climb from the binomial 2PL is clearly real: its interval for the GPCM, ", f4(k("Binomial 2PL → GPCM", "ω_t", "lo")), " to ", f4(k("Binomial 2PL → GPCM", "ω_t", "hi")), " on ω_t, is far from zero, and the gain passes 0.006 in ", pct(k("Binomial 2PL → GPCM", "ω_t", "big")), " of tables. The GPCM-to-GRM difference is also reliably above zero on ω_c, but on ω_t it passes 0.006 in either direction in only ", pct(k("GPCM → GRM", "ω_t", "big") + k("GPCM → GRM", "ω_t", "neg")), " of tables: the two are interchangeable for threshold prediction. The current pass alone gives nearly the same medians as the pooled results. The response-weighted means are well above the medians for the climbs from the binomial 2PL (", f4(k("Binomial 2PL → GPCM", "ω_t", "wmean")), " against ", f4(k("Binomial 2PL → GPCM", "ω_t", "med")), " for the GPCM on ω_t): the gains are skewed, and somewhat larger in larger tables, so a randomly chosen response gains more than the typical table does. For the nominal model the two views part ways on ω_c: the typical table loses against the GRM (median ", f4(k("GRM → nominal", "ω_c", "med")), "), but weighted by responses the nominal model gains (", f4(k("GRM → nominal", "ω_c", "wmean")), "), because its gains come in the larger tables (as the meta-regression below also finds).") } else ""`
 
+::: {.callout-note collapse="true" appearance="simple" title="Expand: ω_c and ω_t as two of many dichotomizations, and where the GPCM and GRM differ"}
+
+Each of the page's two indices scores a family of binary predictions made from a model's category probabilities. ω_t scores the cumulative splits: is the response at or above category $k$? ω_c scores every pair of categories, using only the responses that fall in that pair. @domingue2025implied call such a prediction an *implied probability*. For a set of tagged categories $T$ and a set of excluded categories $E$, it is
+
+$$
+\Pr(X \in T \mid X \notin E) = \frac{\sum_{k \in T} P_k}{\sum_{k \notin E} P_k}.
+$$
+
+Models whose category curves nearly coincide can imply very different probabilities once some categories are excluded (@fig-w-implied). On the 200 tables of @sec-decomp, the GPCM, the GRM, the sequential model and the nominal model were refit and scored on every possible dichotomization (for K up to 5; for larger K, on the named families only), with predictions averaged over each person's posterior for θ (`poly_ladder_implied.R`). The results are pooled over a table's items, keeping a dichotomization only when at least 200 held-out responses fall in it.
+
+::: {#fig-w-implied}
+
+```{r}
+#| echo: false
+#| output: asis
+cat("\n```{=html}\n", paste(readLines("poly_ladder_data/widgets/implied.html", encoding = "UTF-8"), collapse = "\n"), "\n```\n", sep = "")
+```
+
+Implied probabilities, after Figure 1 of @domingue2025implied. Choose K and a generating model, and set its slope and thresholds; the other two models are fitted to its category curves (minimizing their Kullback–Leibler divergence from them, averaged over θ ~ N(0, 1)). Top: the three models' category curves (the generating model solid, the fitted ones dashed), which nearly coincide. Bottom: each model's implied probability for the dichotomization set by the category buttons. Click a category to move it between the tagged set, the other side and the excluded set. The line above the plot names the kind of dichotomization: a pair is one of the comparisons ω_c scores, a cumulative split one of those ω_t scores.
+
+:::
+
+
+```{r}
+#| label: tbl-implied
+#| tbl-cap: "GPCM → GRM by family of dichotomizations: median IMV over tables (positive: the GRM predicts better), the share of tables where the GRM is ahead, and the same median when both models are refit to data simulated from the fitted GPCM or the fitted GRM (one simulated dataset per table and generating model). A family's value in a table is the response-weighted mean over its dichotomizations. Families overlap: an adjacent pair is also a pair."
+#| echo: false
+
+imp_ok <- file.exists("poly_ladder_data/implied_sim_summ.rds") && file.exists("poly_ladder_data/implied_summ.rds")
+if (imp_ok) {
+  isim <- readRDS("poly_ladder_data/implied_sim_summ.rds")$fam
+  ireal <- readRDS("poly_ladder_data/implied_summ.rds")$fam %>% filter(theta == "int")
+  FAM <- c(cum = "Cumulative (what ω_t scores)", pair = "All pairs of categories (what ω_c scores)",
+           adj = "Adjacent pairs", seq = "Sequential (step k among those who reached it)",
+           cat = "One category against the rest", other = "Other splits")
+  isim %>% filter(family %in% names(FAM)) %>% group_by(family, dgm) %>%
+    summarise(med = median(int, na.rm = TRUE), win = mean(int > 0, na.rm = TRUE), n = n(), .groups = "drop") %>%
+    pivot_wider(names_from = dgm, values_from = c(med, win, n)) %>%
+    arrange(match(family, names(FAM))) %>%
+    transmute(Family = FAM[family], Tables = n_real, `Real data` = f4(med_real), `GRM ahead` = pct(win_real),
+              `Simulated, GPCM true` = f4(med_gpcm), `Simulated, GRM true` = f4(med_grm)) %>%
+    knitr::kable(align = "lrrrrr")
+}
+```
+
+`r if (imp_ok) { ik <- ireal %>% filter(pair_id == "gpcm -> grm", family == "adj", K >= 3) %>% mutate(Kb = ifelse(K >= 6, "6+", as.character(K))) %>% group_by(Kb) %>% summarise(m = median(imv), .groups = "drop"); hf <- function(pid, fam) f4(median(ireal$imv[ireal$pair_id == pid & ireal$family == fam], na.rm = TRUE)); paste0("The GPCM and the GRM are close to tied on the cumulative splits, as they are on ω_t. Their difference lives in comparisons between neighbouring categories, where the GRM is ahead in most tables, and by more the more categories there are (median ", paste0(f4(ik$m), " at K = ", ik$Kb, collapse = ", "), "). No model has a home-field advantage: the sequential model does not beat the GRM on the sequential splits it is built on (", hf("grm -> sequential", "seq"), "), and neither it nor the nominal model beats the GRM on adjacent pairs (", hf("grm -> sequential", "adj"), " and ", hf("grm -> nominal", "adj"), "). The simulated columns show that the GRM's lead is not something the estimation produces: when the GPCM generated the data, the GRM is behind on adjacent pairs. They also show that the real lead is several times what a true GRM would produce, while on the cumulative splits the real data look like a GRM. Why the real data depart from the GPCM this way on neighbouring categories is not tested here. The simulation covers the GPCM and the GRM only.") } else ""`
+
+:::
+
 ### Slopes or thresholds?
 
 The cleanest version of the question is a two-by-two: free the thresholds or not (binomial against partial credit), and free the slopes or not. The answer in @tbl-2x2 is to free both, and that the thresholds matter more: freeing them gains more than freeing the slopes in every comparison, on both indices.
