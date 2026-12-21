@@ -52,6 +52,30 @@ col_item   <- "#2166ac"   # item-specific slopes
 col_shared <- "#d73027"   # one slope for all items
 
 cache_path <- "poly_ladder_data/poly_ladder_results.rds"
+
+# Every section below is wrapped in a file.exists() guard, so a missing input
+# drops its section without an error. On the site build (env CI set) that must
+# not happen: stop the render if any input the page reads is absent.
+local({
+  need_files <- file.path("poly_ladder_data", c(
+    "poly_ladder_results.rds", "examples.rds", "false_disorder_summ.rds",
+    "implied_summ.rds", "implied_sim_summ.rds", "implied_sim2_summ.rds",
+    "paper434_pairs.rds", "paper434_rescored.rds", "sim_results.rds",
+    "sim_rungs_results.rds", "sim_spline_results.rds", "sim_tree_results.rds",
+    "spline_summ.rds", "catshare.csv", "meta_n.csv", "meta_tab.csv",
+    "table_source.csv", "earlier150_results.json", "linfa_pr9.json",
+    "tables_split345.txt"))
+  need_dirs <- c(fits_decomp = 200, fits_order = 972, fits_split2 = 145,
+                 fits_split3 = 56, fits_split4 = 56, fits_split5 = 56, order_boot = 100)
+  n_have <- vapply(names(need_dirs), function(d)
+    length(list.files(file.path("poly_ladder_data", d), "\\.rds$")), integer(1))
+  miss <- c(need_files[!file.exists(need_files)],
+            sprintf("poly_ladder_data/%s (%d of %d files)", names(need_dirs), n_have, need_dirs)[n_have < need_dirs])
+  if (length(miss)) {
+    msg <- paste0("poly_ladder.qmd: missing inputs: ", paste(miss, collapse = "; "))
+    if (nzchar(Sys.getenv("CI"))) stop(msg, call. = FALSE) else warning(msg, call. = FALSE)
+  }
+})
 cache_ok   <- file.exists(cache_path)
 cache      <- if (cache_ok) readRDS(cache_path) else NULL
 res        <- if (cache_ok) cache$results else NULL
@@ -2368,7 +2392,8 @@ Everything on this page is produced by the scripts below, in `vignettes/` on the
 #| label: write-tidy
 #| echo: false
 
-if (cache_ok) {
+# The two tidy files are committed; the site build reads them and does not rewrite them.
+if (cache_ok && !nzchar(Sys.getenv("CI"))) {
   write.csv(pooled %>% select(any_of(c("table", "run", "model", "K", "imv_c", "imv_t"))) %>% arrange(table, model),
             "poly_ladder_data/poly_ladder_pooled.csv", row.names = FALSE)
   write.csv(cache$results %>% select(any_of(c("table", "K", "N", "ni_fit", "n_train", "n_scored", "model", "error", "converged",
