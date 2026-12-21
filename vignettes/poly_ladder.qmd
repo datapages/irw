@@ -3,8 +3,8 @@ title: "The Polytomous Fit Omnibus"
 description: |
   How far up the ladder of polytomous IRT models is it worth climbing?
   Twenty-six models, from a binomial model with two parameters per item to the
-  nominal response model, are fit to the same training data in more than 1,200
-  IRW tables, pooled across two passes of the pipeline (twenty-five of the twenty-six models on nearly every table, the symmetric tree on a subset), and judged on held-out responses with ω_c and ω_t, the polytomous
+  nominal response model, are fit to the same training data in 973
+  IRW tables (twenty-five of the twenty-six models on nearly every table, the symmetric tree on a subset), and judged on held-out responses with ω_c and ω_t, the polytomous
   InterModel Vigorish, alongside BIC and absolute fit statistics. The models
   form a ladder of nested adjacent-category models with spurs for one-slope,
   cumulative, sequential, tree and linear factor models. Do slopes or
@@ -134,10 +134,10 @@ RUN_LAB <- c(paper434 = "434 tables (paper run, IRW v252)",
              new = "This run (current IRW)")
 allruns <- bind_rows(runs) %>% left_join(ALLMOD, by = "model") %>%
   mutate(run = factor(RUN_LAB[run], levels = RUN_LAB))
-# One pooled set of IMV results: for each table and model, the current fit if
-# there is one, else the earlier fit of the same pipeline (IRW v252).
+# The IMV results: the current pass only (Ben 12-20). The earlier pass (IRW v252)
+# stays in `runs` for the between-pass replication check and the binomial-paper comparison.
 PRI <- c(new = 1, earlier150 = 2, paper434 = 3)
-pooled <- bind_rows(runs) %>% mutate(pri = PRI[run]) %>%
+pooled <- bind_rows(runs) %>% filter(run == "new") %>% mutate(pri = PRI[run]) %>%
   group_by(table, model) %>% slice_min(pri, n = 1, with_ties = FALSE) %>% ungroup() %>%
   left_join(ALLMOD, by = "model")
 # Shape models that are reparametrisations of the GPCM or PCM take their scores:
@@ -325,7 +325,7 @@ pool <- subset(metadata, n_categories >= 3 & n_categories <= 11 & n_participants
 # the 140 tables of an earlier 150-table run are forced in. See poly_ladder_sample.R.
 ```
 
-We draw from the population of IRW tables eligible for this study: every IRW table with 3 to 11 response categories, at least 200 respondents and 3 items, density of at least .5, and no repeated measures. The current pass sampled 1,000 tables from this pool, taking at most one table per source (paper DOI) on its first pass, so that studies split into many short subscales do not dominate, stratified by the number of categories. `r if (cache_ok) { n_new <- n_distinct(pooled$table[pooled$run == "new"]); paste0("Results cover ", format(n_pooled, big.mark = ","), " tables: ", n_new, " from the current pass (the other 27 failed: 21 because fewer than three items showed every category in training, 3 because people answered the same item more than once (several raters or occasions), 2 with no response column, and 1, the SAPA personality table, left out because it is too large to fit with this pipeline) and ", n_pooled - n_new, " fit only in an earlier pass of the same pipeline (see @sec-holdout).") } else ""`
+We draw from the population of IRW tables eligible for this study: every IRW table with 3 to 11 response categories, at least 200 respondents and 3 items, density of at least .5, and no repeated measures. The current pass sampled 1,000 tables from this pool, taking at most one table per source (paper DOI) on its first pass, so that studies split into many short subscales do not dominate, stratified by the number of categories. `r if (cache_ok) { n_new <- n_distinct(pooled$table[pooled$run == "new"]); paste0("Results cover ", n_new, " tables (the other 27 failed: 21 because fewer than three items showed every category in training, 3 because people answered the same item more than once (several raters or occasions), 2 with no response column, and 1, the SAPA personality table, left out because it is too large to fit with this pipeline).") } else ""`
 
 The findings describe this pool and this prediction task. Tables with two categories, fewer than 200 respondents, repeated measures or many missing responses are outside it, as are items whose number of categories differs from the table's most common one.
 
@@ -649,7 +649,7 @@ if (hs_ok) {
 }
 ```
 
-`r if (cache_ok) paste0("The results pool two passes of this pipeline, the current one and an earlier one on IRW as of mid-2026, using the current fit of a table and model where there is one (see the last box below). They do not hinge on which 20% is held out. ", if (hs_ok) paste0("On ", n_distinct(s12_s$table), " tables refit with a second, independent random holdout, per-table ω_t correlates ", round(cor(s12_s$imv_t, s12_s$imv_t2), 2), " with the first") else "", if (nrow(rep_s)) paste0(if (hs_ok) "; on the " else "On the ", n_distinct(rep_s$table), " tables fit in both passes it correlates ", round(cor(rep_s$now, rep_s$then), 2)) else "", ". ", if (hs_ok) paste0("Which single model comes out on top in a table is much less stable (the same one in ", pct(same_s), " of tables), because the leading models are close.") else "") else ""`
+`r if (cache_ok) paste0("The results do not hinge on which 20% is held out. ", if (hs_ok) paste0("On ", n_distinct(s12_s$table), " tables refit with a second, independent random holdout, per-table ω_t correlates ", round(cor(s12_s$imv_t, s12_s$imv_t2), 2), " with the first") else "", if (nrow(rep_s)) paste0(if (hs_ok) "; on the " else "On the ", n_distinct(rep_s$table), " tables fit in both passes it correlates ", round(cor(rep_s$now, rep_s$then), 2)) else "", ". ", if (hs_ok) paste0("Which single model comes out on top in a table is much less stable (the same one in ", pct(same_s), " of tables), because the leading models are close.") else "") else ""`
 
 ```{r}
 #| label: dec-load
@@ -751,9 +751,9 @@ if (file.exists(sim_path)) {
 
 ::::
 
-:::: {.callout-note collapse="true" appearance="simple" title="Expand: the two passes, a second random holdout, and fits that did not converge"}
+:::: {.callout-note collapse="true" appearance="simple" title="Expand: an earlier pass, a second random holdout, and fits that did not converge"}
 
-The results pool two passes of this pipeline: the current one, on current IRW, and an earlier one on IRW as of mid-2026 (version 252), which includes the 434-table run of @domingue2026binomial, rescored here with this page's code. The earlier pass fit some models the current pass does not (the one-slope versions of the shape models, the cumulative rating-scale model, alternative binomial links) and some tables it does not. For each table and model the current fit is used where there is one, and the earlier fit otherwise. BIC and the absolute fit statistics come from the current pass only. Tables fit in both show how much a table's ω moves between IRW versions, which also means a different random holdout:
+An earlier pass of this pipeline ran on IRW as of mid-2026 (version 252) and includes the 434-table run of @domingue2026binomial, rescored here with this page's code. Its results are not part of this page's medians, but the tables fit in both passes show how much a table's ω moves between IRW versions, which also means a different random holdout:
 
 ```{r}
 #| label: fig-replication
@@ -1095,18 +1095,16 @@ if (cache_ok) {
 
 ### How large and how certain are the key differences?
 
-Medians and win shares say how often one model beats another, not whether the difference is large enough to matter. @tbl-contrasts gives, for six key comparisons, the median difference with a 95% interval that resamples sources (papers or datasets) rather than tables, since some sources contribute several tables; the share of tables where the difference is positive, and where it exceeds 0.006 in either direction (the dichotomous 1PL-to-2PL benchmark above, about the size of the median change in a model's ω_t between two random holdouts); the median on the current pass alone, which drops the earlier pass's tables; and a mean weighted by held-out responses, which answers a different question: how much better the model predicts a randomly chosen response rather than a typical table.
+Medians and win shares say how often one model beats another, not whether the difference is large enough to matter. @tbl-contrasts gives, for six key comparisons, the median difference with a 95% interval that resamples sources (papers or datasets) rather than tables, since some sources contribute several tables; the share of tables where the difference is positive, and where it exceeds 0.006 in either direction (the dichotomous 1PL-to-2PL benchmark above, about the size of the median change in a model's ω_t between two random holdouts), and a mean weighted by held-out responses, which answers a different question: how much better the model predicts a randomly chosen response rather than a typical table.
 
 ```{r}
 #| label: tbl-contrasts
-#| tbl-cap: "Six key comparisons (second model against the first). Median over tables with a 95% interval from a bootstrap over sources; shares of tables above 0, above 0.006 and below −0.006; the median on the current pass only; and the current-pass mean weighted by held-out responses."
+#| tbl-cap: "Six key comparisons (second model against the first). Median over tables with a 95% interval from a bootstrap over sources; shares of tables above 0, above 0.006 and below −0.006; and the mean weighted by held-out responses."
 #| echo: false
 
 if (cache_ok) {
   src <- read.csv("poly_ladder_data/table_source.csv")
-  kc_pairs <- bind_rows(cache$pairs %>% mutate(run = "new"),
-    if (file.exists("poly_ladder_data/paper434_pairs.rds")) readRDS("poly_ladder_data/paper434_pairs.rds") %>%
-      filter(!table %in% cache$pairs$table) %>% mutate(run = "paper434")) %>% select(table, base, enh, imv_c, imv_t, run)
+  kc_pairs <- cache$pairs %>% mutate(run = "new") %>% select(table, base, enh, imv_c, imv_t, run)
   KC <- tribble(~lab, ~base, ~enh,
     "Binomial 2PL → GPCM", "binom_2pl", "gpcm", "Binomial 2PL → GRM", "binom_2pl", "grm",
     "Binomial 2PL → nominal", "binom_2pl", "nominal", "PCM → GPCM (item slopes)", "pcm", "gpcm",
@@ -1130,15 +1128,15 @@ if (cache_ok) {
   kc_tab %>% transmute(Comparison, Index, `Tables (sources)` = paste0(Tables, " (", Sources, ")"),
                        `Median [95% CI]` = paste0(f4(med), " [", f4(lo), ", ", f4(hi), "]"),
                        `> 0` = pct(pos), `> 0.006` = pct(big), `< −0.006` = pct(neg),
-                       `Current pass` = f4(cur), `Response-weighted` = f4(wmean)) %>% knitr::kable()
+                       `Response-weighted` = f4(wmean)) %>% knitr::kable()
 }
 ```
 
 `r if (cache_ok) { k <- function(l, ix, col) kc_tab[[col]][kc_tab$Comparison == l & kc_tab$Index == ix]; paste0("The climb from the binomial 2PL is clearly real: its interval for the GPCM, ", f4(k("Binomial 2PL → GPCM", "ω_t", "lo")), " to ", f4(k("Binomial 2PL → GPCM", "ω_t", "hi")), " on ω_t, is far from zero, and the gain passes 0.006 in ", pct(k("Binomial 2PL → GPCM", "ω_t", "big")), " of tables. The GPCM-to-GRM difference is also reliably above zero on ω_c, but on ω_t it passes 0.006 in either direction in only ", pct(k("GPCM → GRM", "ω_t", "big") + k("GPCM → GRM", "ω_t", "neg")), " of tables: the two are interchangeable for threshold prediction.") } else ""`
 
-::: {.callout-note collapse="true" appearance="simple" title="Expand: the current pass alone, and response-weighted means"}
+::: {.callout-note collapse="true" appearance="simple" title="Expand: response-weighted means"}
 
-`r if (cache_ok) { k <- function(l, ix, col) kc_tab[[col]][kc_tab$Comparison == l & kc_tab$Index == ix]; paste0("The current pass alone gives nearly the same medians as the pooled results. The response-weighted means are well above the medians for the climbs from the binomial 2PL (", f4(k("Binomial 2PL → GPCM", "ω_t", "wmean")), " against ", f4(k("Binomial 2PL → GPCM", "ω_t", "med")), " for the GPCM on ω_t): the gains are skewed, and somewhat larger in larger tables, so a randomly chosen response gains more than the typical table does. For the nominal model the two views part ways on ω_c: the typical table loses against the GRM (median ", f4(k("GRM → nominal", "ω_c", "med")), "), but weighted by responses the nominal model gains (", f4(k("GRM → nominal", "ω_c", "wmean")), "), because its gains come in the larger tables (as the meta-regression below also finds).") } else ""`
+`r if (cache_ok) { k <- function(l, ix, col) kc_tab[[col]][kc_tab$Comparison == l & kc_tab$Index == ix]; paste0("The response-weighted means are well above the medians for the climbs from the binomial 2PL (", f4(k("Binomial 2PL → GPCM", "ω_t", "wmean")), " against ", f4(k("Binomial 2PL → GPCM", "ω_t", "med")), " for the GPCM on ω_t): the gains are skewed, and somewhat larger in larger tables, so a randomly chosen response gains more than the typical table does. For the nominal model the two views part ways on ω_c: the typical table loses against the GRM (median ", f4(k("GRM → nominal", "ω_c", "med")), "), but weighted by responses the nominal model gains (", f4(k("GRM → nominal", "ω_c", "wmean")), "), because its gains come in the larger tables (as the meta-regression below also finds).") } else ""`
 
 :::
 
@@ -1580,8 +1578,7 @@ A meta-regression across tables asks which table features go with larger or smal
 
 if (cache_ok) {
   p434p <- if (file.exists("poly_ladder_data/paper434_pairs.rds")) readRDS("poly_ladder_data/paper434_pairs.rds") else NULL
-  prs <- bind_rows(cache$pairs %>% select(table, base, enh, imv_c, imv_t),
-                   if (!is.null(p434p)) p434p %>% select(table, base, enh, imv_c, imv_t) %>% filter(!table %in% cache$pairs$table))
+  prs <- cache$pairs %>% select(table, base, enh, imv_c, imv_t)
   tinfo <- bind_rows(tabs %>% transmute(table, N, J = ni_fit),
                      read.csv("poly_ladder_data/meta_n.csv") %>% transmute(table, N, J = ni)) %>%
     distinct(table, .keep_all = TRUE) %>%
@@ -1793,8 +1790,7 @@ kd <- tribble(~cmp, ~idx, ~kd_med, ~kd_share,
   "GRM → nominal", "ω_c", "−0.0010", "43%",
   "GRM → nominal", "ω_t", "—", "52%")
 p434 <- if (file.exists("poly_ladder_data/paper434_pairs.rds")) readRDS("poly_ladder_data/paper434_pairs.rds") else NULL
-pnew <- if (cache_ok) bind_rows(cache$pairs %>% select(table, base, enh, imv_c, imv_t),
-                                 p434 %>% select(table, base, enh, imv_c, imv_t) %>% filter(!table %in% cache$pairs$table)) else NULL
+pnew <- if (cache_ok) cache$pairs %>% select(table, base, enh, imv_c, imv_t) else NULL
 summ_pair <- function(d, b, e, col) {
   if (is.null(d)) return(c("—", "—"))
   v <- d[d$base == b & d$enh == e, col]
@@ -1834,7 +1830,7 @@ if (cache_ok && any(cache$results$model == "nominal_default")) {
 
 ### The binomial-model paper
 
-@domingue2026binomial compare the binomial 2PL with the GPCM, PCM, GRM and sequential model, among others, on 434 IRW tables (IRW version 252), with the same 80/20 cell split. Their saved held-out predictions are part of the earlier pass pooled on this page, rescored with this page's code. Rescored here, they reproduce the paper's headline numbers.
+@domingue2026binomial compare the binomial 2PL with the GPCM, PCM, GRM and sequential model, among others, on 434 IRW tables (IRW version 252), with the same 80/20 cell split. Their saved held-out predictions, rescored with this page's code, are not part of this page's results, but they reproduce the paper's headline numbers.
 
 ::: {.callout-note collapse="true" appearance="simple" title="Expand: the rescoring, and where this page and the paper differ"}
 
@@ -2066,8 +2062,7 @@ if (cache_ok) {
   tribble(~Step, ~Tables,
     "Sampled for the current pass", "1,000",
     "Fit in the current pass (27 failed: see Tables)", format(n_new, big.mark = ","),
-    "Earlier pass only (IRW version 252)", format(n_pooled - n_new, big.mark = ","),
-    "Pooled", paste0(format(n_pooled, big.mark = ","), " from ", format(n_distinct(srcs$src[srcs$table %in% pooled$table]), big.mark = ","), " sources"),
+    "Sources (papers or datasets)", format(n_distinct(srcs$src[srcs$table %in% pooled$table]), big.mark = ","),
     "Core models, current pass, per model", paste0(core_n[1], "–", core_n[2]),
     "BIC and AIC agreement (core models, current pass)", format(n_distinct(pick$table), big.mark = ","),
     "Second holdout", if (s2_ok) as.character(s2_tab) else "",
@@ -2079,7 +2074,7 @@ if (cache_ok) {
 }
 ```
 
-Of the pooled tables, `r if (cache_ok) { srcs <- read.csv("poly_ladder_data/table_source.csv") %>% filter(table %in% pooled$table); ts <- table(srcs$src); paste0(sum(ts > 1), " sources contribute more than one table (", sum(ts[ts > 1]), " tables, at most ", max(ts), " from one source); the intervals in @tbl-contrasts resample sources to allow for that.") } else ""`
+Of the tables, `r if (cache_ok) { srcs <- read.csv("poly_ladder_data/table_source.csv") %>% filter(table %in% pooled$table); ts <- table(srcs$src); paste0(sum(ts > 1), " sources contribute more than one table (", sum(ts[ts > 1]), " tables, at most ", max(ts), " from one source); the intervals in @tbl-contrasts resample sources to allow for that.") } else ""`
 
 :::
 
