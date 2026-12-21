@@ -64,13 +64,8 @@ local({
     "sim_rungs_results.rds", "sim_spline_results.rds", "sim_tree_results.rds",
     "spline_summ.rds", "catshare.csv", "meta_n.csv", "meta_tab.csv",
     "table_source.csv", "earlier150_results.json", "linfa_pr9.json",
-    "tables_split345.txt"))
-  need_dirs <- c(fits_decomp = 200, fits_order = 972, fits_split2 = 145,
-                 fits_split3 = 56, fits_split4 = 56, fits_split5 = 56, order_boot = 100)
-  n_have <- vapply(names(need_dirs), function(d)
-    length(list.files(file.path("poly_ladder_data", d), "\\.rds$")), integer(1))
-  miss <- c(need_files[!file.exists(need_files)],
-            sprintf("poly_ladder_data/%s (%d of %d files)", names(need_dirs), n_have, need_dirs)[n_have < need_dirs])
+    "tables_split345.txt", "poly_ladder_side.rds"))
+  miss <- need_files[!file.exists(need_files)]
   if (length(miss)) {
     msg <- paste0("poly_ladder.qmd: missing inputs: ", paste(miss, collapse = "; "))
     if (nzchar(Sys.getenv("CI"))) stop(msg, call. = FALSE) else warning(msg, call. = FALSE)
@@ -78,6 +73,12 @@ local({
 })
 cache_ok   <- file.exists(cache_path)
 cache      <- if (cache_ok) readRDS(cache_path) else NULL
+# Per-table outputs of the side passes (decomposition, category ordering, extra
+# holdouts, ordering bootstrap), bound into one file by poly_ladder_side_bundle.R.
+side_path  <- "poly_ladder_data/poly_ladder_side.rds"
+side       <- if (file.exists(side_path)) readRDS(side_path) else NULL
+side_split <- function(sp) if (is.null(side)) NULL else side$splits$res[side$splits$res$split == sp, ]
+side_nsplit <- function(sp) if (is.null(side)) 0L else side$splits$n_files[[as.character(sp)]]
 res        <- if (cache_ok) cache$results else NULL
 is_pilot   <- FALSE   # main run complete (12-18); results pool both passes
 
@@ -213,6 +214,7 @@ sl_emit <- function(name)
 # Median and a percentile-bootstrap 95% interval over tables.
 boot_med <- function(x, B = 2000) {
   x <- x[is.finite(x)]
+  set.seed(506)   # fixed, so the intervals do not shift from one site build to the next
   b <- replicate(B, median(sample(x, replace = TRUE)))
   c(med = median(x), lo = unname(quantile(b, .025)), hi = unname(quantile(b, .975)), n = length(x))
 }
@@ -719,12 +721,10 @@ rep_s <- bind_rows(runs) %>% filter(model != "binom_2pl") %>%
   group_by(table, model, when) %>% slice_min(pri, n = 1, with_ties = FALSE) %>% ungroup() %>%
   select(table, model, when, imv_t) %>% pivot_wider(names_from = when, values_from = imv_t) %>%
   filter(!is.na(now), !is.na(then))
-s2f_s <- list.files("poly_ladder_data/fits_split2", "^[^.].*[^r]\\.rds$", full.names = TRUE)
-s2f_s <- s2f_s[!grepl("\\.err\\.rds$", s2f_s)]
-hs_ok <- cache_ok && length(s2f_s) >= 20
+hs_ok <- cache_ok && side_nsplit(2) >= 20
 if (hs_ok) {
   s12_s <- cache$results %>% select(table, model, imv_t) %>%
-    inner_join(bind_rows(lapply(s2f_s, function(f) { r <- readRDS(f)$res; if (is.null(r)) NULL else mutate(r, table = sub("\\.rds$", "", basename(f))) })) %>%
+    inner_join(side_split(2) %>%
                  filter(model %in% LADDER$model, model != "binom_2pl") %>% select(table, model, imv_t2 = imv_t), by = c("table", "model")) %>%
     filter(is.finite(imv_t), is.finite(imv_t2))
   same_s <- mean((s12_s %>% group_by(table) %>% summarise(same = model[which.max(imv_t)] == model[which.max(imv_t2)], .groups = "drop"))$same)
@@ -737,14 +737,12 @@ if (hs_ok) {
 #| label: dec-load
 #| echo: false
 
-dec_files <- list.files("poly_ladder_data/fits_decomp", "\\.rds$", full.names = TRUE)
-dec_ok <- length(dec_files) > 20
+dec_ok <- !is.null(side) && side$decomp$n_files > 20
 mlab <- c(binom_2pl = "Binomial 2PL", gpcm = "GPCM", grm = "GRM", nominal = "Nominal")
 if (dec_ok) {
-  dec_all <- lapply(dec_files, readRDS)
-  dec <- bind_rows(lapply(dec_all, `[[`, "res")) %>% filter(K > 2)
-  dint <- bind_rows(lapply(dec_all, `[[`, "res_int"))
-  dnob <- bind_rows(lapply(dec_all, `[[`, "by_nobs"))
+  dec <- side$decomp$res %>% filter(K > 2)
+  dint <- side$decomp$res_int
+  dnob <- side$decomp$by_nobs
   dec_tabs <- n_distinct(dint$table)
   w_s <- dint %>% filter(model != "binom_2pl") %>% mutate(dc = imv_c_int - imv_c_plugin) %>%
     left_join(dec %>% distinct(table, n_items), by = "table") %>% filter(!is.na(n_items))
@@ -863,11 +861,9 @@ if (nrow(rep)) {
 #| label: split2
 #| echo: false
 
-s2f <- list.files("poly_ladder_data/fits_split2", "^[^.].*[^r]\\.rds$", full.names = TRUE)
-s2f <- s2f[!grepl("\\.err\\.rds$", s2f)]
-s2_ok <- cache_ok && length(s2f) >= 20
+s2_ok <- cache_ok && side_nsplit(2) >= 20
 if (s2_ok) {
-  s2 <- bind_rows(lapply(s2f, function(f) { r <- readRDS(f)$res; if (is.null(r)) NULL else mutate(r, table = sub("\\.rds$", "", basename(f))) })) %>%
+  s2 <- side_split(2) %>%
     filter(model %in% LADDER$model, model != "binom_2pl") %>% select(table, model, imv_t2 = imv_t, imv_c2 = imv_c)
   s12 <- cache$results %>% select(table, model, imv_t, imv_c) %>% inner_join(s2, by = c("table", "model")) %>%
     filter(is.finite(imv_t), is.finite(imv_t2))
@@ -915,13 +911,12 @@ if (s2_ok) {
 
 f5_ok <- FALSE
 if (cache_ok && file.exists("poly_ladder_data/tables_split345.txt")) {
-  rd5 <- function(dir, sp) { f <- list.files(dir, "^[^.].*[^r]\\.rds$", full.names = TRUE); f <- f[!grepl("\\.err\\.rds$", f)]
-    bind_rows(lapply(f, function(x) { r <- readRDS(x)$res; if (is.null(r)) NULL else mutate(r, table = sub("\\.rds$", "", basename(x)), split = sp) })) }
+  rd5 <- function(dir, sp) side_split(sp)
   t5 <- readLines("poly_ladder_data/tables_split345.txt")
   core5 <- setdiff(LADDER$model, "binom_2pl")
   d5 <- bind_rows(cache$results %>% filter(table %in% t5) %>% mutate(split = 1),
-                  rd5("poly_ladder_data/fits_split2", 2) %>% filter(table %in% t5),
-                  rd5("poly_ladder_data/fits_split3", 3), rd5("poly_ladder_data/fits_split4", 4), rd5("poly_ladder_data/fits_split5", 5)) %>%
+                  rd5(NULL, 2) %>% filter(table %in% t5),
+                  rd5(NULL, 3), rd5(NULL, 4), rd5(NULL, 5)) %>%
     filter(model %in% core5, is.finite(imv_t)) %>% select(table, split, model, imv_t) %>%
     group_by(table) %>% filter(n_distinct(split) == 5) %>% ungroup()
   f5_ok <- n_distinct(d5$table) >= 20
@@ -987,6 +982,25 @@ On the first 150 tables of the run (a largely random draw from the sample, limit
 
 
 Unless stated otherwise, a number is a median over tables of a model's held-out IMV against the binomial 2PL. Positive means the model predicts the held-out responses better than the binomial 2PL; ω_c scores the predicted categories and ω_t the predicted thresholds (see Scores). For a sense of scale: in dichotomous IRW data, moving from the 1PL to the 2PL gains about 0.006 [@domingue2024imv], and @kanopka2026imvpoly find that an ω_t of 0.0004 corresponds to moving an item's thresholds by about 0.06 logits.
+
+@tbl-benchmarks sets three steps from this page beside that binary figure, as reference sizes for the results that follow.
+
+```{r}
+#| label: tbl-benchmarks
+#| tbl-cap: "Reference sizes for reading an IMV on this page: the median held-out gain over tables at three familiar steps, with the binary 1PL to 2PL gain from @domingue2024imv for comparison (for binary items ω_t and ω_c are the same number). The three polytomous rows are results of this page, set out with intervals in @sec-differences and @sec-slopes."
+#| echo: false
+
+if (cache_ok) {
+  bm_pair <- function(b, e, v) { d <- cache$pairs %>% filter(base == b, enh == e); median(d[[v]][is.finite(d[[v]])]) }
+  bm_2pl  <- function(v) { x <- pooled[[v]][pooled$model == "gpcm"]; median(x[is.finite(x)]) }
+  tibble(
+    Step = c("Binary 1PL → 2PL", "Binomial 2PL → GPCM", "PCM → GPCM", "GPCM → GRM"),
+    `What it frees` = c("item slopes, binary items", "thresholds", "item slopes", "adjacent-category to cumulative logits"),
+    `Median ω_t` = c("about 0.006", f4(bm_2pl("imv_t")), f4(bm_pair("pcm", "gpcm", "imv_t")), f4(bm_pair("gpcm", "grm", "imv_t"))),
+    `Median ω_c` = c("about 0.006", f4(bm_2pl("imv_c")), f4(bm_pair("pcm", "gpcm", "imv_c")), f4(bm_pair("gpcm", "grm", "imv_c")))
+  ) %>% knitr::kable(align = "llrr")
+}
+```
 
 ### How far up is it worth climbing? {#sec-climb}
 
@@ -1786,8 +1800,7 @@ if (cache_ok) {
     distinct(table, .keep_all = TRUE) %>%
     inner_join(pooled %>% distinct(table, K), by = "table") %>%
     left_join(read.csv("poly_ladder_data/meta_tab.csv"), by = "table")
-  ofl <- list.files("poly_ladder_data/fits_order", "\\.rds$", full.names = TRUE)
-  dis_tab <- if (length(ofl)) bind_rows(lapply(ofl, function(f) readRDS(f)$items)) %>%
+  dis_tab <- if (!is.null(side) && nrow(side$order_items)) side$order_items %>%
     group_by(table) %>% summarise(dis = mean(class == "disordered"), .groups = "drop") else tibble(table = character(), dis = numeric())
   OUTC <- tribble(~outcome, ~src, ~base, ~enh, ~idx,
     "Binomial 2PL → GPCM (ω_t)", "res",  "binom_2pl", "gpcm",    "imv_t",
@@ -2111,8 +2124,7 @@ if (dec_ok) {
 #| label: order-data
 #| echo: false
 
-ord_files <- list.files("poly_ladder_data/fits_order", "\\.rds$", full.names = TRUE)
-ord <- if (length(ord_files)) bind_rows(lapply(ord_files, function(f) readRDS(f)$items)) else NULL
+ord <- if (!is.null(side)) side$order_items else NULL
 ord_ok <- !is.null(ord) && nrow(ord) > 0
 if (ord_ok) {
   ord <- ord %>% mutate(class = factor(class, c("ordered", "reversed", "disordered")))
@@ -2208,9 +2220,8 @@ if (ordreg_ok) {
 #| echo: false
 #| output: asis
 
-ob_files <- list.files("poly_ladder_data/order_boot", "\\.rds$", full.names = TRUE)
-if (length(ob_files) > 20) {
-  ob <- bind_rows(lapply(ob_files, readRDS))
+if (!is.null(side) && n_distinct(side$order_boot$table) > 20) {
+  ob <- side$order_boot
   og <- function(cl) ob[ob$class == cl, ]
   st <- function(d) pct(mean(d$stability >= .8, na.rm = TRUE))
   obn <- ob %>% mutate(Nb = cut(N, c(0, 499, 1999, Inf))) %>% group_by(Nb) %>% summarise(s = mean(stability >= .8, na.rm = TRUE), .groups = "drop")
@@ -2315,6 +2326,8 @@ if (cache_ok) {
 
 Software: mirt `r if (cache_ok) cache$versions[["mirt"]]` (the symmetric tree on 798 of the tables and the four further rungs: mirt 1.49, run on Stanford's Sherlock cluster), imv `r if (cache_ok) cache$versions[["imv"]]`, irw `r if (cache_ok) cache$versions[["irw"]]`. Scripts: `poly_ladder_sample.R` (tables), `poly_ladder_helpers.R` and `poly_ladder_compute.R` (fits and scores), `poly_ladder_combine.R` (the cache this page reads).
 
+{{< include ../components/_data-version.qmd >}}
+
 ```{r}
 #| echo: false
 #| output: asis
@@ -2386,7 +2399,7 @@ if (exists("dec_ok") && dec_ok) { dg <- dec[dec$ref == "gpcm", ]; paste0("- **Wh
 
 ## Code
 
-Everything on this page is produced by the scripts below, in `vignettes/` on the [`vignette/poly-ladder` branch](https://github.com/datapages/irw/tree/vignette/poly-ladder/vignettes) of datapages/irw. Per-table results are in `vignettes/poly_ladder_data/`; the IRW data themselves are fetched, not stored. Two tidy files hold every number the figures are built from: [`poly_ladder_pooled.csv`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_data/poly_ladder_pooled.csv) (one row per table and model, every pass, with the pass it comes from) and [`poly_ladder_current.csv`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_data/poly_ladder_current.csv) (the current pass, with fit status, in-sample criteria and absolute fit).
+Everything on this page is produced by the scripts below, in `vignettes/` on the [`vignette/poly-ladder` branch](https://github.com/datapages/irw/tree/vignette/poly-ladder/vignettes) of datapages/irw. The results the page reads are in `vignettes/poly_ladder_data/`, and the per-table fits behind them are archived as `fits-poly_ladder_data.tar.gz` on the [vignette-data release](https://github.com/datapages/irw/releases/tag/vignette-data); the IRW data themselves are fetched, not stored. Two tidy files hold every number the figures are built from: [`poly_ladder_pooled.csv`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_data/poly_ladder_pooled.csv) (one row per table and model, every pass, with the pass it comes from) and [`poly_ladder_current.csv`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_data/poly_ladder_current.csv) (the current pass, with fit status, in-sample criteria and absolute fit).
 
 ```{r}
 #| label: write-tidy
@@ -2418,6 +2431,7 @@ if (cache_ok && !nzchar(Sys.getenv("CI"))) {
 | [`poly_ladder_rescore434.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_rescore434.R) | Rescores the earlier 434-table pass with the current scoring code. |
 | [`poly_ladder_pairs434.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_pairs434.R) | Pairwise comparisons from the earlier pass. |
 | [`poly_ladder_combine.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_combine.R) | Gathers the per-table results into the cache this page reads. |
+| [`poly_ladder_side_bundle.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_side_bundle.R) | Binds the per-table results of the side analyses (decomposition, category ordering, extra holdouts, ordering bootstrap) into one file. |
 | [`poly_ladder_sim.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_sim.R) | Simulation checks of the hand-built models. |
 | [`poly_ladder_tree_sim.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_tree_sim.R) | Simulation check of the symmetric tree. |
 | [`poly_ladder_tree_all.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_tree_all.R) | The symmetric tree on the tables `poly_ladder_extra.R` did not reach, as a Sherlock array job. |
