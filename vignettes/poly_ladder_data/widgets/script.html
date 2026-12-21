@@ -48,7 +48,7 @@ let RES=[],idx='imv_c',kf='all',selDs=null;
 const med=a=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2};
 let common=true,COMMON=null;
 let PEND=new Set();
-let NEWM=new Set();function setCommon(){const cnt={},by={};RES.forEach(r=>{if(r.src==='new'){NEWM.add(r.model);return}cnt[r.model]=(cnt[r.model]||0)+1;(by[r.dataset]=by[r.dataset]||new Set()).add(r.model)});const mx=Math.max(...Object.values(cnt));const full=Object.keys(cnt).filter(m=>cnt[m]>=0.8*mx);PEND=new Set();COMMON=new Set(Object.keys(by).filter(d=>full.every(m=>by[d].has(m))));$('dsN').textContent=`${COMMON.size} of ${Object.keys(by).length} datasets have every main model`+(PEND.size?`; ${PEND.size} model${PEND.size>1?'s':''} still running (shown under “all available”)`:'')}
+let NEWM=new Set();function setCommon(){const cnt={},by={};RES.forEach(r=>{if(r.src==='new'){NEWM.add(r.model);return}cnt[r.model]=(cnt[r.model]||0)+1;(by[r.dataset]=by[r.dataset]||new Set()).add(r.model)});const mx=Math.max(...Object.values(cnt));const full=Object.keys(cnt).filter(m=>cnt[m]>=0.8*mx);PEND=new Set();COMMON=new Set(Object.keys(by).filter(d=>full.every(m=>by[d].has(m))));$('dsN').textContent=`${COMMON.size} of ${Object.keys(by).length} tables have every main model`+(PEND.size?`; ${PEND.size} model${PEND.size>1?'s':''} still running (shown under “all available”)`:'')}
 const NBINS={'all':[0,Infinity],'< 500':[0,500],'500–1,000':[500,1000],'1,000–3,000':[1000,3000],'3,000+':[3000,Infinity]};let nf='all';const nOK=r=>{const b=NBINS[nf];return r.N>=b[0]&&r.N<b[1]};
 const rows=id=>(common&&PEND.has(id))?[]:RES.filter(r=>r.model===id&&(kf==='all'||r.K==kf)&&nOK(r)&&(NEWM.has(id)||!common||!COMMON||COMMON.has(r.dataset)));
 const f3=x=>isNaN(x)?'–':x.toFixed(3);
@@ -156,14 +156,14 @@ $('reroll').onclick=()=>{makeItems();drawB()};
 /* ---------- results chart ---------- */
 let chRes,hovDs=null;
 let RORDER=window.SL_ORDER?[...window.SL_ORDER]:['s_cnu','s_cnl','grsm','s_inu','s_inu_cl','s_inl','gpcm','sa_binom','sa_cnu','sa_cnl','sa_grsm','sa_inu','sa_inu_cl','sa_inl','gpcm_eqa','cmb_inu','grm','grm_eqa','grsm_cum'];
-const RNAME=Object.fromEntries([...MODELS,...EXTRA].map(m=>[m.id,m.nm]));
+const RNAME=Object.fromEntries([...MODELS,...EXTRA].map(m=>[m.id,m.nm]));if(window.SL_LABEL)Object.assign(RNAME,window.SL_LABEL);
 const PFX={};
 function addContrib(){RES.forEach(r=>{if(!RORDER.includes(r.model))RORDER.push(r.model);if(!RNAME[r.model]){RNAME[r.model]=r.label||r.model;PFX[r.model]=r.params||'—'}})}
 function drawRes(){
  const present=RORDER;const mut=css('--mut'),line=css('--line'),acc=css('--acc'),item=css('--item'),ink=css('--ink');
  const pts=[],medPts=[];
  const trace=d=>d?pts.filter(p=>p.ds===d).map(p=>({x:p.x,y:p.y})):[];
- const setNote=d=>{if(!d){$('selNote').textContent='Hover a dot to trace its dataset across models; click to pin it.';return}const r=RES.find(x=>x.dataset===d);$('selNote').textContent=`${d}${d===selDs?' (pinned)':''}: K = ${r.K}, ${r.ni} items, N = ${r.N}. `+RORDER.map(id=>{const q=RES.find(x=>x.dataset===d&&x.model===id);return q?`${RNAME[id]} ${q[idx].toFixed(3)}`:null}).filter(Boolean).join(' · ')};
+ const setNote=d=>{if(!d){$('selNote').textContent='Hover a dot to trace its table across models; click to pin it.';return}const r=RES.find(x=>x.dataset===d);$('selNote').textContent=`${d}${d===selDs?' (pinned)':''}: K = ${r.K}, ${r.ni} items, N = ${r.N}. `+RORDER.map(id=>{const q=RES.find(x=>x.dataset===d&&x.model===id);return q?`${RNAME[id]} ${q[idx].toFixed(3)}`:null}).filter(Boolean).join(' · ')};
  present.forEach((id,i)=>{const rr=rows(id);rr.forEach(r=>{const jy=(((r.dataset.split('').reduce((p,c)=>p*33+c.charCodeAt(0)>>>0,5381))%1000)/1000-.5)*0.5;
   const p={x:r[idx],y:i+jy,ds:r.dataset,src:r.src,sh:r.sh};pts.push(p)});
   if(rr.length)medPts.push({x:med(rr.map(r=>r[idx])),y:i})});
@@ -175,7 +175,7 @@ function drawRes(){
   onClick:(e,els)=>{const el=els.find(x=>x.datasetIndex===1);selDs=el?pts[el.index].ds:null;drawRes()},
   onHover:(e,els)=>{const el=els.find(x=>x.datasetIndex===1);const d=el?pts[el.index].ds:null;if(d===hovDs)return;hovDs=d;chRes.data.datasets[0].data=trace(hovDs||selDs);setNote(hovDs||selDs);chRes.update('none')},
   scales:{y:{type:'linear',reverse:true,min:-.6,max:present.length-.4,afterBuildTicks:ax=>{ax.ticks=present.map((_,i)=>({value:i}))},ticks:{color:mut,autoSkip:false,callback:v=>{const n=RNAME[present[v]]||'';return (window.innerWidth<640&&n.length>14)?n.slice(0,13)+'…':n}},grid:{color:line}},
-   x:{ticks:{color:mut},grid:{color:c=>c.tick.value===0?mut:line,lineWidth:c=>c.tick.value===0?1.5:1},title:{display:true,text:idx==='imv_c'?'ω_c vs Binom 2PL':'ω_t vs Binom 2PL',color:mut}}}}};
+   x:{ticks:{color:mut},grid:{color:c=>c.tick.value===0?mut:line,lineWidth:c=>c.tick.value===0?1.5:1},title:{display:true,text:idx==='imv_c'?'ω_c vs binomial 2PL':'ω_t vs binomial 2PL',color:mut}}}}};
  if(chRes){chRes.data=cfg.data;chRes.options=cfg.options;chRes.update()}else chRes=new Chart($('cRes'),cfg);
  setNote(selDs);
  const gm=med(rows('gpcm').map(r=>r[idx]));
