@@ -30,7 +30,7 @@ med = {m: (0.0, 0.0) if m == "binom_2pl" else
           (st.median(d[t][m][0] for t in tabs), st.median(d[t][m][1] for t in tabs)) for m, _ in RUNGS}
 
 # ---- drawing --------------------------------------------------------------------
-W, H = 560, 610
+W, H = 540, 440
 out = []
 wob = lambda v, a=1.4: v + random.uniform(-a, a)
 
@@ -50,27 +50,27 @@ def text(x, y, s, col, size=19, anchor="start", weight="normal", style="normal")
 f3 = lambda x: f"{x:+.3f}".replace("-", "−")
 sub_ = lambda c: f'ω<tspan dy="0.28em" font-size="72%">{c}</tspan><tspan dy="-0.28em">\u200a</tspan>'   # subscript, then back to the baseline
 WT, WC = sub_("t"), sub_("c")
-y0, step = 540, 80
+y0, step = 395, 56
 ys = [y0 - i * step for i in range(len(RUNGS))]
-top, bot = ys[-1] - 35, y0 + 40
-lx = lambda y: 190 + (bot - y) * 0.03
-rx = lambda y: 260 - (bot - y) * 0.03
+top, bot = ys[-1] - 22, y0 + 26
+lx = lambda y: 175 + (bot - y) * 0.03
+rx = lambda y: 235 - (bot - y) * 0.03
 line(lx(bot), bot, lx(top), top, BLUE, 5)
 line(rx(bot), bot, rx(top), top, BLUE, 5)
-line(40, bot, 520, bot, INK, 2, passes=1)
+line(30, bot, 520, bot, INK, 2, passes=1)
 for (m, lab), y in zip(RUNGS, ys):
     line(lx(y), y, rx(y), y, BLUE, 4)
-    text(rx(y) + 18, y + 2, lab, BLUE, 22, weight="bold")
+    text(rx(y) + 18, y + 1, lab, BLUE, 23, weight="bold")
     sub = "the baseline" if m == "binom_2pl" else f"{WT} {f3(med[m][0])} · {WC} {f3(med[m][1])}"
-    text(rx(y) + 18, y + 24, sub, GREY, 17, style="italic")
+    text(rx(y) + 18, y + 20, sub, GREY, 17, style="italic")
 # step gains, between rungs on the left
 for i in range(1, len(RUNGS)):
     a, b = RUNGS[i - 1][0], RUNGS[i][0]
     dt, dc = med[b][0] - med[a][0], med[b][1] - med[a][1]
     ym = (ys[i - 1] + ys[i]) / 2
-    text(lx(ym) - 16, ym, f"{f3(dt)} {WT}", UP if dt > 0.002 else (DOWN if dt < 0 else GREY), 21, anchor="end", weight="bold")
-    text(lx(ym) - 16, ym + 21, f"{f3(dc)} {WC}", GREY, 16, anchor="end")
-text(18, 26, f"median gains, {len(tabs)} tables", INK, 17, style="italic")
+    text(lx(ym) - 16, ym - 1, f"{f3(dt)} {WT}", UP if dt > 0.002 else (DOWN if dt < 0 else GREY), 21, anchor="end", weight="bold")
+    text(lx(ym) - 16, ym + 17, f"{f3(dc)} {WC}", GREY, 16, anchor="end")
+text(18, 22, f"median gains, {len(tabs)} tables", INK, 17, style="italic")
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" '
        f'aria-label="The model ladder with the median held-out gain at each step" '
