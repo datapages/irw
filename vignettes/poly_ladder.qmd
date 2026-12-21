@@ -4,7 +4,7 @@ description: |
   How far up the ladder of polytomous IRT models is it worth climbing?
   Twenty-six models, from a binomial model with two parameters per item to the
   nominal response model, are fit to the same training data in 973
-  IRW tables (twenty-five of the twenty-six models on nearly every table, the symmetric tree on a subset), and judged on held-out responses with ω_c and ω_t, the polytomous
+  IRW tables (every model on nearly every table), and judged on held-out responses with ω_c and ω_t, the polytomous
   InterModel Vigorish, alongside BIC and absolute fit statistics. The models
   form a ladder of nested adjacent-category models with spurs for one-slope,
   cumulative, sequential, tree and linear factor models. Do freer slopes or
@@ -338,6 +338,8 @@ if (cache_ok) {
 
 if (cache_ok) {
   nt <- function(id) f3(g(id, "t_med")); nc <- function(id) f3(g(id, "c_med")); ng <- function(id) pct(g(id, "neg_t"))
+  # tree against the GRM, median ω_t over tables with an odd (TRUE) or even (FALSE) number of categories, K >= 3
+  tg <- function(odd) { d <- cache$pairs %>% filter(base == "grm", enh == "tree", K >= 3, (K %% 2 == 1) == odd); f3(-median(d$imv_t, na.rm = TRUE)) }   # reported as a loss, so sign flipped
 }
 ```
 
@@ -389,7 +391,7 @@ The model map. The grid holds the binomial-shape family: how much threshold shap
 
 ```{r}
 #| label: tbl-ladder
-#| tbl-cap: "The twelve core models, fit to every table in the current pass, by threshold structure (rows) and slope (columns). Fourteen more were fit in separate passes, thirteen of them to nearly every table and one (the symmetric tree) to a subset; @tbl-groups sorts all twenty-six into the ladder and its spurs."
+#| tbl-cap: "The twelve core models, fit to every table in the current pass, by threshold structure (rows) and slope (columns). Fourteen more were fit in separate passes, all of them to nearly every table; @tbl-groups sorts all twenty-six into the ladder and its spurs."
 #| echo: false
 
 knitr::kable(tribble(
@@ -568,7 +570,7 @@ Adjacent against cumulative thresholds: the same slope and four threshold values
 
 :::
 
-### Spur: sequential and tree models
+### Spur: sequential and tree models {#sec-trees}
 
 The cumulative and adjacent-category models compare categories in overlapping ways: the PCM's comparison of 0 with 1 and its comparison of 1 with 2 both involve category 1. @tutz2025 calls the alternative *hierarchically structured* models, or item response trees. The respondent reaches a category through a sequence of binary decisions, each made on a subset of the categories left over from the decision before.
 
@@ -584,7 +586,7 @@ For those, this page fits one **symmetric tree** with a single trait. That is $K
 
 ::: {.callout-note collapse="true" appearance="simple" title="Expand: how the symmetric tree is built"}
 
-Write $h = \lfloor K/2 \rfloor$. With an odd number of categories, the first decision is whether to use the middle category, with a probability that does not depend on θ; this treats the midpoint as a place to park an answer rather than a position on the trait. Next comes agree or disagree, $\text{logit}^{-1}(a_j(\theta - b_{j0}))$. Within each side, a graded model on that side's $h$ categories, with the same slope, sets how strongly. Multidimensional trees, which give the person a second trait such as a tendency to extreme or middle answers, ask a different question and are left out. Both trees are fit in a separate pass (`poly_ladder_extra.R`) on the same training and held-out cells.
+We write $h = \lfloor K/2 \rfloor$. With an odd number of categories, the first decision is whether to use the middle category, with a probability that does not depend on θ; this treats the midpoint as a place to park an answer rather than a position on the trait. Next comes agree or disagree, $\text{logit}^{-1}(a_j(\theta - b_{j0}))$. Within each side, a graded model on that side's $h$ categories, with the same slope, sets how strongly. Multidimensional trees, which give the person a second trait such as a tendency to extreme or middle answers, ask a different question and are left out. Both trees are fit in a separate pass (`poly_ladder_extra.R`, and `poly_ladder_tree_all.R` for the symmetric tree on most tables) on the same training and held-out cells.
 
 :::
 
@@ -643,7 +645,7 @@ A nominal item: each category has its own slope and intercept. With evenly space
 
 :::
 
-Start from the evenly spaced slopes (a GPCM item) and swap the slopes of categories 2 and 3: category 3 now peaks *below* category 2 on θ.
+Suppose we start from the evenly spaced slopes (a GPCM item) and swap the slopes of categories 2 and 3: category 3 now peaks *below* category 2 on θ.
 
 ## Fitting and scoring
 
@@ -651,7 +653,7 @@ Start from the evenly spaced slopes (a GPCM item) and swap the slopes of categor
 
 In each table, 20% of the observed person × item responses are held out at random, with a seed fixed by the table's name. **Every model is fit to the other 80%**, and so is every fit statistic. A held-out response is predicted from the person's EAP θ, estimated from their training responses, and the trained item parameters. Models are fit only to items that show all K categories in training (the rating-scale models cannot be estimated otherwise), and every model is scored on exactly the same held-out responses.
 
-This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That costs the flexible models more than the binomial 2PL, mostly in tables with few items; below, the scoring is repeated with predictions averaged over each person's posterior on about 200 tables. Nor does a model's predictive rank here say anything about construct validity, about what the trait means, or about which model to use for another purpose; those need other evidence. Each table has one random holdout; a box at the end of this section checks how much the results depend on it.
+This is a specific prediction task: filling in a missing answer for a person whose other answers were seen. It does not test prediction for new respondents, new items or new studies. The prediction plugs in the EAP θ rather than averaging over the uncertainty in θ, which makes the probabilities somewhat overconfident for people with few training responses. That costs the flexible models more than the binomial 2PL, mostly in tables with few items; below, the scoring is repeated with predictions averaged over each person's posterior on about 200 tables. Nor does a model's predictive rank here bear on construct validity, on what the trait means, or on which model to use for another purpose; those need other evidence. Each table has one random holdout; a box at the end of this section checks how much the results depend on it.
 
 ```{r}
 #| label: per-table
@@ -786,7 +788,7 @@ if (file.exists(sim_path)) {
 
 `r tsp <- "poly_ladder_data/sim_tree_results.rds"; if (file.exists(tsp)) { ts <- readRDS(tsp); paste0("The symmetric tree, simulated in the same way at K = 4, 5 and 7 (", nrow(ts), " replications, script poly_ladder_tree_sim.R), recovers its category probabilities to an RMSE of ", f3(mean(ts$rmse_P)), " and its slopes with a correlation of ", f3(mean(ts$cor_a)), " on average. On data simulated from the tree it beats the GRM out of sample in every replication (median ω_t ", f3(median(ts$imv_t_vs_grm)), "), so a tree structure in real data would show up.") } else ""`
 
-`r ssp <- "poly_ladder_data/sim_spline_results.rds"; if (file.exists(ssp)) { ss <- readRDS(ssp); sk <- function(k, l = NULL) { d <- ss[ss$K == k & (is.null(l) | ss$link %in% l), ]; f3(mean(d$imv_t_spline_vs_2pl)) }; paste0("The binomial with a spline link is fitted in two steps, as in @domingue2026binomial: each item's success probability is a monotone P-spline in θ, fitted at each person's EAP θ from the GPCM, including the 27 tables where that GPCM did not converge (script poly_ladder_spline.R; there is no likelihood for the whole model, so no AIC or BIC). Simulated with logistic, complementary log-log and bounded true links at K = 3, 5 and 7 (", nrow(ss), " replications, script poly_ladder_spline_sim.R), it recovers each item's expected score about as well as a binomial 2PL fitted by mirt, and against that 2PL it scores ", sk(3), " on ω_t at K = 3, ", sk(5), " at K = 5 and ", sk(7), " at K = 7. With few categories, then, the two-step fit itself costs the spline about .01 to .02 of ω_t, even when the true link is not logistic; its results at K = 3 say more about the fitting than about the link.") } else ""`
+`r ssp <- "poly_ladder_data/sim_spline_results.rds"; if (file.exists(ssp)) { ss <- readRDS(ssp); sk <- function(k, l = NULL) { d <- ss[ss$K == k & (is.null(l) | ss$link %in% l), ]; f3(mean(d$imv_t_spline_vs_2pl)) }; paste0("The binomial with a spline link is fitted in two steps, as in @domingue2026binomial: each item's success probability is a monotone P-spline in θ, fitted at each person's EAP θ from the GPCM, including the 27 tables where that GPCM did not converge (script poly_ladder_spline.R; there is no likelihood for the whole model, so no AIC or BIC). Simulated with logistic, complementary log-log and bounded true links at K = 3, 5 and 7 (", nrow(ss), " replications, script poly_ladder_spline_sim.R), it recovers each item's expected score about as well as a binomial 2PL fitted by mirt, and against that 2PL it scores ", sk(3), " on ω_t at K = 3, ", sk(5), " at K = 5 and ", sk(7), " at K = 7. With few categories, then, the two-step fit itself costs the spline about .01 to .02 of ω_t, even when the true link is not logistic; its results at K = 3 reflect the fitting more than the link.") } else ""`
 
 `r if (file.exists(sim_path)) paste0("Fitted to the same simulated K = 4 GPCM data, the binomial + item ν, λ model and the GPCM reach log-likelihoods of ", round(sim$k4[["logLik_s_inl"]], 2), " and ", round(sim$k4[["logLik_gpcm"]], 2), ", and their category probabilities differ by at most ", signif(sim$k4[["max_dP"]], 2), ": the same model, as it should be.") else ""`
 
@@ -1030,7 +1032,7 @@ hov_grid(c(ar_set(TRUE), ar_set(FALSE)),
          list(c("ω_t", "ω_c"), c("Ladder order", "Ordered"), c("Medians", "Full spread")), 820, left = 290)
 ```
 
-`r if (cache_ok) paste0("On the ladder, most of the gain comes in the first two steps above the binomial 2PL:\n\n- The first two steps: one dispersion shared by all items (Binomial + shared ν; median ω_t ", nt("s_cnu"), "), then a dispersion for each item (Binomial + item ν; ", nt("s_inu"), ").\n- The next two steps add little: a skew for each item (Binomial + item ν, λ; ", nt("s_inl"), ") and fully free thresholds (GPCM; ", nt("gpcm"), ").\n- The nominal model at the top gains no more on ω_t (", nt("nominal"), ").\n- Among the spurs, the GRM is level with the GPCM on ω_t (", nt("grm"), ") and ahead of it on ω_c (", nc("grm"), " against ", nc("gpcm"), "). The one-slope spurs are close to zero on ω_t but clearly positive on ω_c (PCM ", nc("pcm"), ", GRM with one slope ", nc("grm_eqa"), "); the slopes-or-thresholds section below takes up that difference.\n\nThe spread around these medians is wide: on ω_t the 10th percentile is below zero for ", sum(ar_t$q10 < 0), " of the ", nrow(ar_t), " models, so every model loses to the binomial 2PL in a good share of tables, while the 90th percentile of the GPCM is ", f3(ar_t$q90[ar_t$model == "gpcm"]), ".") else ""`
+`r if (cache_ok) paste0("On the ladder, most of the gain comes in the first two steps above the binomial 2PL:\n\n- The first two steps: one dispersion shared by all items (Binomial + shared ν; median ω_t ", nt("s_cnu"), "), then a dispersion for each item (Binomial + item ν; ", nt("s_inu"), ").\n- The next two steps add little: a skew for each item (Binomial + item ν, λ; ", nt("s_inl"), ") and fully free thresholds (GPCM; ", nt("gpcm"), ").\n- The nominal model at the top gains no more on ω_t (", nt("nominal"), ").\n- Among the spurs, the GRM is level with the GPCM on ω_t (", nt("grm"), ") and ahead of it on ω_c (", nc("grm"), " against ", nc("gpcm"), "). The one-slope spurs are close to zero on ω_t but clearly positive on ω_c (PCM ", nc("pcm"), ", GRM with one slope ", nc("grm_eqa"), "); the slopes-or-thresholds section below takes up that difference.\n- The symmetric tree is below the binomial 2PL on the typical table (ω_t ", f3(median(cache$extra$imv_t[cache$extra$model == "tree"], na.rm = TRUE)), "), and its loss comes from tables with an odd number of categories. Against the GRM it gives up a median ", tg(TRUE), " on ω_t when K is odd but only ", tg(FALSE), " when K is even: with an odd K, its first decision, whether to use the middle category, does not depend on θ (see how the tree is built, in @sec-trees).\n\nThe spread around these medians is wide: on ω_t the 10th percentile is below zero for ", sum(ar_t$q10 < 0), " of the ", nrow(ar_t), " models, so every model loses to the binomial 2PL in a good share of tables, while the 90th percentile of the GPCM is ", f3(ar_t$q90[ar_t$model == "gpcm"]), ".") else ""`
 
 :::: {.callout-note collapse="true" appearance="simple" title="Expand: explore every table"}
 
@@ -1117,6 +1119,49 @@ if (cache_ok) {
 ```
 
 `r if (cache_ok) paste0("The means are well above the medians (GPCM: mean ω_t ", f3(g("gpcm", "mean_t")), ", median ", nt("gpcm"), "), because a minority of tables gain a lot. The means in @domingue2026binomial are higher again, on a smaller and different set of tables. Even the best models predict held-out thresholds worse than the binomial 2PL in a fifth of tables: the GRM in ", ng("grm"), ", the GPCM in ", ng("gpcm"), ".") else ""`
+
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: four more rungs, between the GPCM and the nominal model and along the sequential spur"}
+
+Four more models were fit later to all but one table, on Stanford's Sherlock cluster (mirt 1.49), each with its own comparison models refit on the same cells. Two sit between the GPCM and the nominal model: the nominal model with its category slopes restricted to a linear plus a quadratic contrast (rank 2, $K \ge 4$), and with a cubic contrast added (rank 3, $K \ge 5$) [@thissen1986taxonomy]. The GPCM is the rank-1 case. Two give the sequential spur its own lower rungs [@hemker2001sequential]: a sequential model with one slope shared across items, and a sequential rating-scale model (one location per item, steps and slope shared).
+
+```{r}
+#| label: rung-calc
+#| echo: false
+
+rg_ok <- cache_ok && !is.null(cache$rungs)
+if (rg_ok) {
+  rgp <- cache$rungs$pairs
+  rg_short <- cache$rungs$res %>% filter(n_scored < n_scored_main) %>% distinct(table)
+  rg1 <- function(b, e, v = "imv_t") { d <- rgp[rgp$base == b & rgp$enh == e, ]; median(d[[v]], na.rm = TRUE) }
+  rgn <- function(b, e) sum(!is.na(rgp$imv_t[rgp$base == b & rgp$enh == e]))
+  rgs <- function(b, e) mean(rgp$imv_t[rgp$base == b & rgp$enh == e] > 0, na.rm = TRUE)
+}
+```
+
+`r if (rg_ok) paste0("- **A gentle bend in the category slopes is all the nominal model adds.** The rank-2 model gains ", f4(rg1("gpcm", "nom_r2", "imv_c")), " on ω_c over the GPCM, as much as the full nominal model does (", f4(rg1("gpcm", "nominal", "imv_c")), "); the cubic contrast and the rest of the nominal model add nothing (", f4(rg1("nom_r2", "nominal", "imv_c")), "). On ω_t all three are level with the GPCM.\n- **The sequential models behave like their adjacent-category counterparts.** With one slope the sequential model is close to the PCM (ω_t ", f4(rg1("pcm", "seq_eqa")), "). Freeing the slopes gains ", f4(rg1("seq_eqa", "sequential")), " on ω_t, in ", pct(rgs("seq_eqa", "sequential")), " of tables; freeing the steps from a rating scale gains much less (", f4(rg1("seq_rsm", "seq_eqa")), "), as moving from the RSM to the PCM does. This does not contradict @sec-slopes, where freeing the thresholds starts from the binomial, which is far stiffer than a rating scale.") else ""`
+
+```{r}
+#| label: tbl-rungs
+#| tbl-cap: "The four further rungs: median held-out gain over tables for each step, scored pairwise on the same cells, top rung first within each group. On 35 tables the refit free-slope sequential model left many held-out cells without a prediction, so those tables are scored on the cells every model predicted; leaving them out moves no median by more than 0.001. One table (baysan_2026_ai_attitudes) has no score and one (fraijo_2022_mslq) did not finish in 24 hours. The custom models pass a simulation check (poly_ladder_rungs_sim.R): they reproduce mirt's built-in models where they coincide and recover their parameters."
+#| echo: false
+
+if (rg_ok) {
+  st <- tribble(
+    ~Group,        ~Step,                                       ~b,         ~e,
+    "Nominal",     "Rank 2 → full nominal",                     "nom_r2",   "nominal",
+    "Nominal",     "Rank 2 → rank 3 (K ≥ 5)",                   "nom_r2",   "nom_r3",
+    "Nominal",     "GPCM → rank 2 (quadratic contrast)",        "gpcm",     "nom_r2",
+    "Sequential",  "One slope → item slopes",                   "seq_eqa",  "sequential",
+    "Sequential",  "Rating-scale steps → free steps (one slope)", "seq_rsm", "seq_eqa",
+    "Sequential",  "PCM → sequential, one slope",               "pcm",      "seq_eqa",
+    "Sequential",  "RSM → sequential rating scale",             "rsm",      "seq_rsm")
+  st %>% rowwise() %>% transmute(Group, Step, `Median ω_t` = f4(rg1(b, e)), `Median ω_c` = f4(rg1(b, e, "imv_c")),
+                                 `ω_t > 0` = pct(rgs(b, e)), Tables = rgn(b, e)) %>%
+    knitr::kable(align = "llrrrr")
+}
+```
 
 :::
 
@@ -1897,7 +1942,7 @@ Three of their further findings line up with this page:
 
 For scale, they note that an ω_t of 0.0004 is what a model gains over a copy of itself with every threshold moved by about 0.06 logits.
 
-@rivadeneira2026 fit it to multiple-choice options and found that mirt's default parameterization, which writes each category slope as $a_1$ times a category weight, can stop below the maximum while reporting convergence; they fix $a_1 = 1$ and estimate the slopes directly, as this page does. This run also fits the default as a check:
+@rivadeneira2026 fit the nominal model to multiple-choice options and found that mirt's default parameterization, which writes each category slope as $a_1$ times a category weight, can stop below the maximum while reporting convergence; they fix $a_1 = 1$ and estimate the slopes directly, as this page does. This run also fits the default as a check:
 
 ```{r}
 #| label: nominal-check
@@ -1943,7 +1988,7 @@ if (cache_ok && file.exists("poly_ladder_data/paper434_rescored.rds")) {
 
 ### Structure or link? An empirical split {#sec-decomp}
 
-The binomial-model paper's Equation 16 splits what a binomial model loses against the true distribution into two parts. The **structural** part is what any binomial loses even with the right mean, because its category probabilities follow a fixed shape. The **link** part is what it loses by getting the mean wrong. With data there is no true distribution, so a fitted flexible model (the GPCM, the GRM or the nominal model) stands in for it. For each held-out answer, take the reference model's expected score and build the binomial with that mean. Then the binomial 2PL's shortfall against the reference, in held-out log loss, splits exactly: from the 2PL to the mean-matched binomial is the link part, and from the mean-matched binomial to the reference is the structural part. Both parts use held-out answers. The link part also carries any difference between the two models' estimates of θ, so it can be negative: the 2PL's predicted mean can be closer to the held-out answers than the reference's.
+The binomial-model paper's Equation 16 splits what a binomial model loses against the true distribution into two parts. The **structural** part is what any binomial loses even with the right mean, because its category probabilities follow a fixed shape. The **link** part is what it loses by getting the mean wrong. With data there is no true distribution, so a fitted flexible model (the GPCM, the GRM or the nominal model) stands in for it. For each held-out answer, we take the reference model's expected score and build the binomial with that mean. Then the binomial 2PL's shortfall against the reference, in held-out log loss, splits exactly: from the 2PL to the mean-matched binomial is the link part, and from the mean-matched binomial to the reference is the structural part. Both parts use held-out answers. The link part also carries any difference between the two models' estimates of θ, so it can be negative: the 2PL's predicted mean can be closer to the held-out answers than the reference's.
 
 ```{r}
 #| label: tbl-decomp
@@ -2152,6 +2197,8 @@ if (cache_ok) {
     "Fit in the current pass (27 failed: see Tables)", format(n_new, big.mark = ","),
     "Sources (papers or datasets)", format(n_distinct(srcs$src[srcs$table %in% pooled$table]), big.mark = ","),
     "Core models, current pass, per model", paste0(core_n[1], "–", core_n[2]),
+    "Models fit in separate passes, per model", { xn <- range(table(cache$extra$model[is.na(cache$extra$error)])); paste0(xn[1], "–", xn[2]) },
+    "Four further rungs (scored)", if (exists("rg_ok") && rg_ok) as.character(n_distinct(cache$rungs$pairs$table[!is.na(cache$rungs$pairs$imv_t)])) else "",
     "BIC and AIC agreement (core models, current pass)", format(n_distinct(pick$table), big.mark = ","),
     "Second holdout", if (s2_ok) as.character(s2_tab) else "",
     "Absolute fit statistics (first 150 tables, at most 30 fitted items)", as.character(n_distinct(ok$table[is.finite(ok$RMSEA)])),
@@ -2185,7 +2232,7 @@ if (cache_ok) {
 
 :::
 
-Software: mirt `r if (cache_ok) cache$versions[["mirt"]]`, imv `r if (cache_ok) cache$versions[["imv"]]`, irw `r if (cache_ok) cache$versions[["irw"]]`. Scripts: `poly_ladder_sample.R` (tables), `poly_ladder_helpers.R` and `poly_ladder_compute.R` (fits and scores), `poly_ladder_combine.R` (the cache this page reads).
+Software: mirt `r if (cache_ok) cache$versions[["mirt"]]` (the symmetric tree on 798 of the tables and the four further rungs: mirt 1.49, run on Stanford's Sherlock cluster), imv `r if (cache_ok) cache$versions[["imv"]]`, irw `r if (cache_ok) cache$versions[["irw"]]`. Scripts: `poly_ladder_sample.R` (tables), `poly_ladder_helpers.R` and `poly_ladder_compute.R` (fits and scores), `poly_ladder_combine.R` (the cache this page reads).
 
 ```{r}
 #| echo: false
@@ -2241,11 +2288,11 @@ if (cache_ok) {
 "- **Most of the GPCM's gain needs only a few shape parameters.** Item dispersion recovers ", pct(shares[["s_inu"]]), " of the GPCM's median ω_t gain and item dispersion plus skew ", pct(shares[["s_inl"]]), "; on ω_c, ", pct(shares_c[["s_inu"]]), " and ", pct(shares_c[["s_inl"]]), ". That is with far fewer parameters than the GPCM at large K; at K = 4, item dispersion and skew make the binomial exactly the GPCM.\n",
 if (exists("dec_ok") && dec_ok) { dg <- dec[dec$ref == "gpcm", ]; paste0("- **What the binomial lacks is mostly shape, not location.** Split as in the binomial-model paper's Equation 16, ", pct(median(dg$structural / dg$total)), " of the binomial 2PL's held-out shortfall against the GPCM is structural in the median table (", pct(sum(dg$structural) / sum(dg$total)), " pooled over ", nrow(dg), " tables), against 86% to 96% in the paper's simulations. In ", pct(mean(dg$link < 0)), " of tables the 2PL's predicted mean is, if anything, better than the GPCM's.\n") } else "",
 "- **The GRM and the GPCM predict almost equally well.** The GRM comes out ahead on ω_c in ", pct(g_gr[["win"]]), " of tables, but the median differences, ", f4(g_gr[["med"]]), " on ω_c and ", f4(g_gr_t[["med"]]), " on ω_t, are small beside either model's gain over the binomial 2PL. Kanopka and Domingue (2026) found the same on 1,568 IRW tables: 0.0057 and 0.0004.\n",
-"- **Dropping the category order does not help on average.** The nominal model beats the GRM on ω_c in ", pct(n_gr[["win"]]), " of tables (median ", f4(n_gr[["med"]]), "). Where it does gain, it is on items whose category slopes are out of order: it wins on ", o_dis("disordered"), " of disordered items against ", o_dis("ordered"), " of ordered ones. Items that run backwards are handled by the GRM through a negative slope.", if (exists("ordreg_ok") && ordreg_ok) " The gap holds within tables and with controls for sparse categories (@tbl-order-reg)" else "", if (exists("ob")) paste0(", and ", pct(mean(ob$stability[ob$class == "disordered"] >= .8, na.rm = TRUE)), " of disordered items keep that class in at least 80% of bootstrap refits") else "", if ((exists("ordreg_ok") && ordreg_ok) || exists("ob")) "." else "", "\n",
+"- **Dropping the category order does not help on average.** The nominal model beats the GRM on ω_c in ", pct(n_gr[["win"]]), " of tables (median ", f4(n_gr[["med"]]), "). Where it does gain, it is on items whose category slopes are out of order: it wins on ", o_dis("disordered"), " of disordered items against ", o_dis("ordered"), " of ordered ones. Items that run backwards are handled by the GRM through a negative slope.", if (exists("ordreg_ok") && ordreg_ok) " The gap holds within tables and with controls for sparse categories (@tbl-order-reg)" else "", if (exists("ob")) paste0(", and ", pct(mean(ob$stability[ob$class == "disordered"] >= .8, na.rm = TRUE)), " of disordered items keep that class in at least 80% of bootstrap refits") else "", if ((exists("ordreg_ok") && ordreg_ok) || exists("ob")) "." else "", if (exists("rg_ok") && rg_ok) paste0(" A nominal model whose category slopes may only bend gently (rank 2) gains as much over the GPCM on ω_c as the full nominal model (", f4(rg1("gpcm", "nom_r2", "imv_c")), " against ", f4(rg1("gpcm", "nominal", "imv_c")), ").") else "", "\n",
 "- **In-sample criteria and held-out prediction often disagree.** BIC picks the same model as ω_t in ", pct(agree_bic), " of tables and as ω_c in ", pct(agree_bic_c), " (AIC: ", pct(agree_aic), " and ", pct(agree_aic_c), ")", if (s2_ok) paste0(". That should be read against how often ω_t agrees with itself: on a second random holdout, the same model comes out on top in only ", pct(mean(s2_top$same)), " of tables. The best model typically leads the second-best by ", f4(s2_gap), " in ω_t, while a model's ω_t moves by ", f4(s2_noise), " between holdouts, so which model comes first is mostly noise") else "", ".\n",
 "- **Gains depend on the table.** Climbing from the binomial 2PL to the GPCM is worth more with more categories (", mc("Binomial 2PL → GPCM (ω_t)", "categories K"), " per SD) and less when items correlate strongly with each other (", mc("Binomial 2PL → GPCM (ω_t)", "item–rest correlation"), "); the value of item slopes falls most steeply with item–rest correlation (", mc("PCM → GPCM: item slopes (ω_t)", "item–rest correlation"), "). IMV × 1,000, 95% intervals.\n",
 "- **The ordering of the models is stable.** It does not change when non-converged fits are dropped or when only tables with every model are used, and ω_t correlates ", round(cor(rep$now, rep$then), 2), " across two passes of the pipeline on different IRW versions", if (s2_ok) paste0(" and ", round(cor(s12$imv_t, s12$imv_t2), 2), " across two random holdouts of the same data (", s2_tab, " tables)") else "", ".", if (exists("dec_ok") && dec_ok && exists("jb")) paste0(" Predicting from each person's whole posterior for θ rather than the EAP raises the flexible models' gains, by a median ", f4(jb$dc[1]), " on ω_c in tables of five or fewer items and by essentially nothing (", f4(jb$dc[4]), ") in tables of more than twenty.") else "", "\n",
-"- **Scope.** These results are for predicting a missing answer from a person's other answers, in IRW tables with 3–11 categories, at least 200 respondents and no repeated measures; they say nothing yet about new respondents, items or studies.\n"))
+"- **Scope.** These results are for predicting a missing answer from a person's other answers, in IRW tables with 3–11 categories, at least 200 respondents and no repeated measures; they do not yet cover new respondents, items or studies.\n"))
 }
 ```
 
@@ -2290,6 +2337,9 @@ if (cache_ok) {
 | [`poly_ladder_combine.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_combine.R) | Gathers the per-table results into the cache this page reads. |
 | [`poly_ladder_sim.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_sim.R) | Simulation checks of the hand-built models. |
 | [`poly_ladder_tree_sim.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_tree_sim.R) | Simulation check of the symmetric tree. |
+| [`poly_ladder_tree_all.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_tree_all.R) | The symmetric tree on the tables `poly_ladder_extra.R` did not reach, as a Sherlock array job. |
+| [`poly_ladder_rungs.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_rungs.R) | The four further rungs (rank-2 and rank-3 nominal, one-slope and rating-scale sequential) and their comparison models. |
+| [`poly_ladder_rungs_sim.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_rungs_sim.R) | Simulation check of the custom rungs. |
 | [`poly_ladder_spline.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_spline.R) | The binomial with a monotone spline link, fitted in two steps, on every table. |
 | [`poly_ladder_spline_sim.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_spline_sim.R) | Simulation check of the spline link. |
 | [`poly_ladder_false_disorder.R`](https://github.com/datapages/irw/blob/vignette/poly-ladder/vignettes/poly_ladder_false_disorder.R) | False-disorder check: the nominal model fitted to data simulated from each table's GRM. |
