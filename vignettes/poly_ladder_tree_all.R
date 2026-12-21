@@ -57,7 +57,6 @@ one <- function(tab) {
 todo <- sub("\\.rds$", "", list.files("poly_ladder_data/fits", "\\.rds$"))
 todo <- todo[!grepl("\\.err$", todo)]
 todo <- setdiff(todo, sub("\\.rds$", "", list.files("poly_ladder_data/fits_extra", "\\.rds$")))   # tree already there
-todo <- setdiff(todo, sub("\\.rds$", "", list.files(OUT, "\\.rds$")))
 if (nzchar(Sys.getenv("ONLY"))) todo <- intersect(todo, strsplit(Sys.getenv("ONLY"), ",")[[1]])
 # cheapest first (by the main run's time on the four base models), so a stop leaves the most tables done
 cost <- vapply(todo, function(tab) { r <- readRDS(file.path("poly_ladder_data/fits", paste0(tab, ".rds")))$res
@@ -66,6 +65,8 @@ todo <- todo[order(cost)]
 if (nzchar(Sys.getenv("ONLY_N"))) todo <- head(todo, as.integer(Sys.getenv("ONLY_N")))
 # Slurm array: task TASK of NTASKS takes every NTASKS-th table of the cost-ordered list (balanced shares)
 if (nzchar(Sys.getenv("NTASKS"))) todo <- todo[(seq_along(todo) - 1L) %% as.integer(Sys.getenv("NTASKS")) == as.integer(Sys.getenv("TASK"))]
+# drop finished tables only after the split, so every array task sees the same list
+todo <- setdiff(todo, sub("\\.rds$", "", list.files(OUT, "\\.rds$")))
 message(length(todo), " tables to do")
 invisible(parallel::mclapply(todo, function(tab) {
   mk <- file.path(OUT, paste0(tab, ".started"))   # left behind if the job is killed mid-table
