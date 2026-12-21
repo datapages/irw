@@ -929,16 +929,20 @@ if (cache_ok) {
 }
 ```
 
-The results go in this order:
+The main findings, each taken up in its own section below:
 
-- We start with the headline: how much each model gains over the binomial 2PL, first as medians over tables, then table by table.
-- We then take that gain apart. Does it come from item slopes or from freer thresholds? How much of it can a few shape parameters recover?
-- Next we set the IMV beside three other ways of choosing a model: in-sample criteria (BIC and AIC), absolute fit statistics, and a Rasch-family baseline in place of the binomial 2PL.
-- We end with a meta-regression of which table features go with larger gains.
+- **Leaving the binomial pays, and most of the gain comes early.** The GPCM gains a median `r if (cache_ok) nt("gpcm") else ""` on ω_t over the binomial 2PL, and one dispersion parameter per item already gets most of the way (`r if (cache_ok) nt("s_inu") else ""`) (@sec-climb, @sec-shapes).
+- **At the top, the flexible models are close to interchangeable.** The GPCM, GRM and nominal model are within a few thousandths of each other on ω_t (`r if (cache_ok) paste0(nt("gpcm"), ", ", nt("grm"), " and ", nt("nominal")) else ""`). The GRM is ahead on ω_c, and that lead comes from comparisons between neighbouring categories (@sec-differences).
+- **Free both the slopes and the thresholds; the thresholds matter more** (@sec-slopes).
+- **BIC stops lower on the ladder than held-out prediction does**, most of all in small tables. The two order the models similarly but often disagree on the single best one (@sec-bic).
+- **Conventional absolute fit tests reject most models**, including ones that predict held-out responses best (@sec-absfit).
+- **Gains vary a lot from table to table.** Every model loses to the binomial 2PL in some tables; tables with more categories gain more, and tables whose items hang together strongly gain less (@sec-climb, @sec-meta).
 
 Unless it says otherwise, a number is a median over tables of a model's held-out IMV against the binomial 2PL. Positive means the model predicts the held-out responses better than the binomial 2PL; ω_c scores the predicted categories and ω_t the predicted thresholds (see Scores). For a sense of scale: in dichotomous IRW data, moving from the 1PL to the 2PL gains about 0.006 [@domingue2024imv], and @kanopka2026imvpoly find that an ω_t of 0.0004 corresponds to moving an item's thresholds by about 0.06 logits.
 
-### How far up is it worth climbing?
+### How far up is it worth climbing? {#sec-climb}
+
+Not far, on the typical table. Most of the gain over the binomial 2PL comes in the first two steps up the ladder, a dispersion shared by all items and then one per item; climbing further adds little, and every model loses to the binomial 2PL in a good share of tables.
 
 The figures in this section group the models as in @tbl-groups and use the same colours: blue for the ladder, red for the spurs. @fig-allruns puts every model on one scale. The filled point is a model's median gain over the binomial 2PL; the open circles mark the quartiles over tables and the ticks the 10th and 90th percentiles, to show how widely the tables spread. The buttons switch between ω_t and ω_c, between the ladder's grouping and a single list sorted by the median, and between the medians alone on a narrower axis (the default) and the full spread over tables.
 
@@ -982,7 +986,7 @@ ar_plot <- function(d, vlab, rows, zoom = FALSE) {
     return(ggplot(d, aes(med, row, colour = role,
                 text = paste0(label, " (", group, ")<br>median ", vlab, " ", f4(med), " [", f4(lo), ", ", f4(hi), "]<br>", n, " tables"))) +
       geom_vline(xintercept = 0, colour = "grey60") + geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0) + geom_point(size = 2) +
-      coord_cartesian(xlim = xl, expand = FALSE) + scale_y_discrete(drop = FALSE) +
+      coord_cartesian(xlim = xl, ylim = c(.4, nlevels(d$row) + .6), expand = FALSE) + scale_y_discrete(drop = FALSE) +   # pad rows so the end rows clear the axes
       scale_colour_manual(values = c(Ladder = col_item, Spur = col_shared), name = NULL) +
       labs(x = paste(vlab, "against the binomial 2PL (median)"), y = NULL))
   }
@@ -1051,7 +1055,7 @@ Every model's median ω against the binomial 2PL over the tables it was fit to (
 ```{r}
 #| label: fig-ladder
 #| fig-cap: "Median ω_t or ω_c over tables for the twelve core models, against the binomial 2PL. Bars are 95% bootstrap intervals for the median. The buttons choose the index, the order (the ladder's order of @tbl-ladder, or sorted by the median shown) and the slopes (the models with item slopes, or those with one slope for all items). The axis is the same for both slope views of an index, so switching between them shows the difference."
-#| fig-height: 5
+#| fig-height: 3
 #| fig-width: 9
 
 if (cache_ok) {
@@ -1065,13 +1069,13 @@ if (cache_ok) {
       geom_vline(xintercept = 0, colour = "grey60") +
       geom_errorbarh(aes(xmin = lo, xmax = hi), height = 0, colour = if (sl == "One slope") col_shared else col_item) +
       geom_point(size = 2.2, colour = if (sl == "One slope") col_shared else col_item) +
-      coord_cartesian(xlim = lad_lim(v), expand = FALSE) +
+      coord_cartesian(xlim = lad_lim(v), ylim = c(.4, nlevels(d$row) + .6), expand = FALSE) +   # pad rows so the end rows clear the axes
       labs(x = paste("Median", vlab, "against the binomial 2PL"), y = NULL)
   }
   gs <- list()
   for (sl in c("Item slopes", "One slope")) for (so in c(FALSE, TRUE)) for (v in c("t", "c"))
     gs[[length(gs) + 1]] <- lad_plot(v, if (v == "t") "ω_t" else "ω_c", sl, so)
-  hov_grid(gs, list(c("ω_t", "ω_c"), c("Ladder order", "Ordered"), c("Item slopes", "One slope")), 420, left = 200)
+  hov_grid(gs, list(c("ω_t", "ω_c"), c("Ladder order", "Ordered"), c("Item slopes", "One slope")), 250, left = 200)
 }
 ```
 
@@ -1100,13 +1104,15 @@ if (cache_ok) {
 
 :::
 
-### How large and how certain are the key differences?
+### How large and how certain are the key differences? {#sec-differences}
+
+The climb from the binomial is large and certain; the choice among the flexible models at the top is small, and on ω_t mostly within the noise.
 
 Medians and win shares say how often one model beats another, not whether the difference is large enough to matter. @tbl-contrasts gives, for six key comparisons, the median difference with a 95% interval that resamples sources (papers or datasets) rather than tables, since some sources contribute several tables; the share of tables where the difference is positive, and where it exceeds 0.006 in either direction (the dichotomous 1PL-to-2PL benchmark above, about the size of the median change in a model's ω_t between two random holdouts), and a mean weighted by held-out responses, which answers a different question: how much better the model predicts a randomly chosen response rather than a typical table.
 
 ```{r}
 #| label: tbl-contrasts
-#| tbl-cap: "Six key comparisons (second model against the first). Median over tables with a 95% interval from a bootstrap over sources; shares of tables above 0, above 0.006 and below −0.006; and the mean weighted by held-out responses."
+#| tbl-cap: "Six key comparisons (second model against the first). Median over tables with a 95% interval from a bootstrap over sources; the share of tables in which the second model predicts better, better by more than 0.006, and worse by more than 0.006 (0.006 is about the gain from the 1PL to the 2PL in dichotomous data); and the mean weighted by held-out responses."
 #| echo: false
 
 if (cache_ok) {
@@ -1134,7 +1140,7 @@ if (cache_ok) {
   }))))
   kc_tab %>% transmute(Comparison, Index, `Tables (sources)` = paste0(Tables, " (", Sources, ")"),
                        `Median [95% CI]` = paste0(f4(med), " [", f4(lo), ", ", f4(hi), "]"),
-                       `> 0` = pct(pos), `> 0.006` = pct(big), `< −0.006` = pct(neg),
+                       `Second better` = pct(pos), `Better by > 0.006` = pct(big), `Worse by > 0.006` = pct(neg),
                        `Response-weighted` = f4(wmean)) %>% knitr::kable()
 }
 ```
@@ -1196,7 +1202,7 @@ if (imp_ok) {
 
 :::
 
-### Slopes or thresholds?
+### Slopes or thresholds? {#sec-slopes}
 
 The cleanest version of the question is a two-by-two: free the thresholds or not (binomial against partial credit), and free the slopes or not. The answer in @tbl-2x2 is to free both, and that the thresholds matter more: freeing them gains more than freeing the slopes in every comparison, on both indices.
 
@@ -1258,7 +1264,9 @@ if (cache_ok) {
 
 `r if (cache_ok) paste0("Item slopes improve held-out predictions in ", pct(min(slope_win$win)), " to ", pct(max(slope_win$win)), " of tables on ω_t and ", pct(min(slope_win_c$win)), " to ", pct(max(slope_win_c$win)), " on ω_c, depending on the threshold structure. On ω_t: ", paste0(pct(slope_win$win), " (", slope_win$structure, ")", collapse = "; "), ".") else ""`
 
-### How much of the GPCM's gain do shape parameters recover?
+### How much of the GPCM's gain do shape parameters recover? {#sec-shapes}
+
+Most of it. One dispersion per item recovers most of the GPCM's gain, and a skew per item closes nearly all of the rest on ω_t, with fewer parameters than the GPCM once there are more than four categories.
 
 ```{r}
 #| label: shares
@@ -1329,7 +1337,9 @@ if (cache_ok) {
 
 Every model gains more as the number of categories grows, slowly from three to six and steeply after that, though the tables with eight or more categories are few. The shape models keep pace with the GPCM at three and four categories and fall a little behind it from five on, more on ω_c than on ω_t.
 
-### Do BIC and the IMV agree on where to stop?
+### Do BIC and the IMV agree on where to stop? {#sec-bic}
+
+Not often on the single best model. BIC prefers cheaper models than held-out prediction does, especially in small tables, though the two put the models in a similar order.
 
 ```{r}
 #| label: agree-pick
@@ -1430,7 +1440,9 @@ if (cache_ok) {
 }
 ```
 
-### Absolute fit
+### Absolute fit {#sec-absfit}
+
+By conventional cutoffs most models fail in most tables, including the ones that predict best. The fit statistics order the models broadly as the IMV does, but a model they reject can still predict held-out responses best.
 
 Absolute fit statistics ask a different question from the IMV: not which model predicts better, but whether a model is consistent with the data. Two of them can be computed for the tables with at most 30 fitted items; @fig-fitstats, in the box below, sets them against ω_t.
 
@@ -1551,7 +1563,9 @@ if (cache_ok) {
 
 :::
 
-### Against a Rasch-family baseline
+### Against a Rasch-family baseline {#sec-rasch}
+
+The picture does not change: against the PCM, item slopes still pay.
 
 The binomial 2PL is the baseline here because the ladder starts from it. Readers used to Rasch-family models may prefer the PCM as the reference, so @tbl-pcm repeats the medians against it.
 
@@ -1575,7 +1589,9 @@ if (cache_ok) {
 
 `r if (cache_ok) { pm <- function(m, v) f3(median(ok[[v]][ok$model == m], na.rm = TRUE)); paste0("Against the PCM, the models with item slopes still gain on both indices (GPCM: ω_t ", pm("gpcm", "imv_t_pcm"), ", ω_c ", pm("gpcm", "imv_c_pcm"), "; GRM: ", pm("grm", "imv_t_pcm"), " and ", pm("grm", "imv_c_pcm"), "). The binomial 2PL is level with the PCM on ω_t (", pm("binom_2pl", "imv_t_pcm"), ") and behind it on ω_c (", pm("binom_2pl", "imv_c_pcm"), "): the slopes-or-thresholds pattern again, from the other side.") } else ""`
 
-### What predicts the gains?
+### What predicts the gains? {#sec-meta}
+
+The table features we have explain only a little of the variation in gains. The clearest effects: more categories go with larger gains from leaving the binomial, and items that hang together strongly go with smaller ones.
 
 A meta-regression across tables asks which table features go with larger or smaller gains at four steps: climbing from the binomial 2PL to the GPCM, giving the PCM item slopes (the GPCM), switching from adjacent-category to cumulative logits (GPCM to GRM), and dropping the category order (GRM to nominal). Each outcome is the table's held-out IMV for the second model against the first, on the index that step is about. The predictors are the number of respondents and of items as fitted (both logged), the number of categories, how strongly the items hang together (the mean absolute item–rest correlation in the IRW metadata) and the density of the response matrix; for the last step, also the share of items whose nominal slopes are disordered (see the category-ordering check below). Every predictor is standardized, so a coefficient is the change in the IMV (× 1,000) for a one-SD change in that feature, holding the others fixed. Intervals use heteroskedasticity-robust (HC3) standard errors.
 
