@@ -1,0 +1,94 @@
+<div id="impw" class="impw">
+<style>
+.impw{font-size:.9em;margin:.5em 0 1em}
+.impw .row{display:flex;flex-wrap:wrap;gap:1.2em;align-items:center;margin:.35em 0}
+.impw .chips button{font:inherit;width:3.2em;padding:.25em 0;margin-right:.3em;border:1px solid #888;background:#fff;cursor:pointer;border-radius:3px}
+.impw .chips button.T{background:#2c6fbb;color:#fff;border-color:#2c6fbb}
+.impw .chips button.E{background:#eee;color:#999;text-decoration:line-through;border-style:dashed}
+.impw label{white-space:nowrap}
+.impw input[type=range]{width:7em;vertical-align:middle}
+.impw .what{font-weight:600}
+.impw .key span{margin-right:1.2em;font-weight:600}
+.impw .formula{font-family:inherit;color:#444}
+</style>
+<div class="row">
+  <span class="hg-set" id="impK"><button type="button" data-v="3">K = 3</button><button type="button" data-v="4">K = 4</button><button type="button" data-v="5" class="on">K = 5</button></span>
+  <span>Generating model:</span>
+  <span class="hg-set" id="impG"><button type="button" data-v="gpcm" class="on">GPCM</button><button type="button" data-v="grm">GRM</button><button type="button" data-v="seq">Sequential</button></span>
+</div>
+<div class="row" id="impSl"></div>
+<div class="row"><span>Categories (click to cycle: <b>tagged</b> → other side → <s>excluded</s>):</span><span class="chips" id="impC"></span></div>
+<div class="row"><span class="formula" id="impF"></span><span class="what" id="impWhat"></span></div>
+<div class="row key" id="impKey"></div>
+<div id="impP" style="width:100%;height:560px"></div>
+</div>
+<script>
+(function(){
+var COL={gpcm:"#2c6fbb",grm:"#d1495b",seq:"#2e9e6b"}, NAME={gpcm:"GPCM",grm:"GRM",seq:"Sequential"};
+var TH=[];for(var t=-4;t<=4.0001;t+=0.1)TH.push(+t.toFixed(2));
+var W=TH.map(function(t){return Math.exp(-t*t/2)});var ws=W.reduce(function(a,b){return a+b},0);W=W.map(function(w){return w/ws});
+function lg(x){return 1/(1+Math.exp(-x))}
+// category probabilities; pars = {a, b:[m thresholds]}
+function probs(model,p,th){var m=p.b.length,P=new Array(m+1),i;
+  if(model==="gpcm"){var s=0,e=[0];for(i=0;i<m;i++){s+=p.a*(th-p.b[i]);e.push(s)}var mx=Math.max.apply(null,e),z=0;for(i=0;i<=m;i++){P[i]=Math.exp(e[i]-mx);z+=P[i]}for(i=0;i<=m;i++)P[i]/=z}
+  else if(model==="grm"){var c=[1];for(i=0;i<m;i++)c.push(lg(p.a*(th-p.b[i])));c.push(0);for(i=0;i<=m;i++)P[i]=Math.max(c[i]-c[i+1],1e-12)}
+  else{var r=1;for(i=0;i<m;i++){var s2=lg(p.a*(th-p.b[i]));P[i]=r*(1-s2);r*=s2}P[m]=r}
+  return P}
+// parameter vector <-> pars (GRM thresholds kept ordered)
+function unpack(model,v){var a=Math.exp(v[0]),b=v.slice(1);if(model==="grm"){var o=[b[0]];for(var i=1;i<b.length;i++)o.push(o[i-1]+Math.exp(b[i]));b=o}return{a:a,b:b}}
+function pack(model,p){var v=[Math.log(p.a)];if(model==="grm"){v.push(p.b[0]);for(var i=1;i<p.b.length;i++)v.push(Math.log(Math.max(p.b[i]-p.b[i-1],1e-3)))}else v=v.concat(p.b);return v}
+function kl(gen,gp,fit,fv){var p=unpack(fit,fv),s=0;for(var j=0;j<TH.length;j++){var P=probs(gen,gp,TH[j]),Q=probs(fit,p,TH[j]);for(var k=0;k<P.length;k++)if(P[k]>1e-12)s+=W[j]*P[k]*Math.log(P[k]/Math.max(Q[k],1e-12))}return s}
+function nm(f,x0){var n=x0.length,S=[x0.slice()],i,j;for(i=0;i<n;i++){var x=x0.slice();x[i]+=0.5;S.push(x)}var F=S.map(f);
+  for(var it=0;it<1500;it++){var o=F.map(function(v,k){return k}).sort(function(a,b){return F[a]-F[b]});S=o.map(function(k){return S[k]});F=o.map(function(k){return F[k]});
+    if(Math.abs(F[n]-F[0])<1e-10)break;var c=new Array(n).fill(0);for(i=0;i<n;i++)for(j=0;j<n;j++)c[j]+=S[i][j]/n;
+    var xr=c.map(function(v,j){return v+(v-S[n][j])}),fr=f(xr);
+    if(fr<F[0]){var xe=c.map(function(v,j){return v+2*(v-S[n][j])}),fe=f(xe);if(fe<fr){S[n]=xe;F[n]=fe}else{S[n]=xr;F[n]=fr}}
+    else if(fr<F[n-1]){S[n]=xr;F[n]=fr}
+    else{var xc=c.map(function(v,j){return v+0.5*(S[n][j]-v)}),fc=f(xc);if(fc<F[n]){S[n]=xc;F[n]=fc}else{for(i=1;i<=n;i++){S[i]=S[i].map(function(v,j){return S[0][j]+0.5*(v-S[0][j])});F[i]=f(S[i])}}}}
+  return{x:S[0],f:F[0]}}
+var st={K:5,gen:"gpcm",a:1.5,b:[-1.5,-0.5,0.5,1.5],cat:["O","O","T","O","O"]};
+function defaults(){var m=st.K-1;st.b=[];for(var i=0;i<m;i++)st.b.push(+(-1.5+3*i/Math.max(m-1,1)).toFixed(1));if(m===1)st.b=[0];
+  st.cat=[];for(var k=0;k<st.K;k++)st.cat.push("E");var h=Math.floor(st.K/2);st.cat[h-1]="O";st.cat[h]="T"}
+function sliders(){var h='<label>slope a <input type="range" min="0.5" max="3" step="0.1" value="'+st.a+'" data-i="a"> <span>'+st.a.toFixed(1)+'</span></label>';
+  for(var i=0;i<st.b.length;i++)h+='<label>threshold '+(i+1)+' <input type="range" min="-3" max="3" step="0.1" value="'+st.b[i]+'" data-i="'+i+'"> <span>'+st.b[i].toFixed(1)+'</span></label>';
+  var el=document.getElementById("impSl");el.innerHTML=h;
+  el.querySelectorAll("input").forEach(function(inp){inp.addEventListener("input",function(){var v=+inp.value;if(inp.dataset.i==="a")st.a=v;else st.b[+inp.dataset.i]=v;inp.nextElementSibling.textContent=v.toFixed(1);draw()})})}
+function chips(){var el=document.getElementById("impC");el.innerHTML=st.cat.map(function(c,k){return '<button type="button" class="'+c+'" data-k="'+k+'">'+k+'</button>'}).join("");
+  el.querySelectorAll("button").forEach(function(b){b.addEventListener("click",function(){var k=+b.dataset.k;st.cat[k]={T:"O",O:"E",E:"T"}[st.cat[k]];chips();draw()})})}
+function describe(){var T=[],O=[],E=[],k;for(k=0;k<st.K;k++)(st.cat[k]==="T"?T:st.cat[k]==="O"?O:E).push(k);
+  var F="Pr(X ∈ {"+T.join(", ")+"}"+(E.length?" | X ∈ {"+T.concat(O).sort().join(", ")+"}":"")+")";
+  if(!T.length||!O.length)return{F:F,w:"Tag at least one category and leave at least one on the other side.",ok:false};
+  var keep=T.concat(O).sort(function(a,b){return a-b}),m=st.K-1,w;
+  var contig=function(s){for(var i=1;i<s.length;i++)if(s[i]!==s[i-1]+1)return false;return true};
+  if(keep.length===2)w=(keep[1]===keep[0]+1?"An adjacent pair of categories":"A pair of categories")+": one of the comparisons ω_c scores.";
+  else if(!E.length&&contig(T)&&(T[0]===0||T[T.length-1]===m))w="A cumulative split: one of the comparisons ω_t scores.";
+  else if(!E.length&&T.length===1)w="One category against the rest.";
+  else if(contig(E)&&E[0]===0&&contig(keep)&&keep[keep.length-1]===m&&contig(T)&&T[T.length-1]===m&&T[0]===keep[0]+1)w="A sequential step: passing step "+T[0]+" among those who reached it.";
+  else if(contig(E)&&E[E.length-1]===m&&contig(keep)&&keep[0]===0&&contig(O)&&O[0]===0&&O.length===1)w="A sequential step, counted from the top.";
+  else w="Another dichotomization"+(E.length?" with categories excluded.":".");
+  return{F:F,w:w,ok:true,T:T,keep:keep}}
+function draw(){var gp={a:st.a,b:st.b.slice()};if(st.gen==="grm")gp.b.sort(function(a,b){return a-b});
+  var models=["gpcm","grm","seq"],pars={},fitkl={};
+  models.forEach(function(md){if(md===st.gen){pars[md]=gp;fitkl[md]=0}else{var r=nm(function(v){return kl(st.gen,gp,md,v)},pack(md,{a:gp.a,b:gp.b.slice().sort(function(a,b){return a-b})}));pars[md]=unpack(md,r.x);fitkl[md]=r.f}});
+  var d=describe();document.getElementById("impF").textContent=d.F;document.getElementById("impWhat").textContent=d.w;
+  document.getElementById("impKey").innerHTML=models.map(function(md){return '<span style="color:'+COL[md]+'">'+NAME[md]+(md===st.gen?" (generating)":" (fitted, KL "+fitkl[md].toFixed(4)+")")+'</span>'}).join("");
+  var tr=[],ann=[],k;
+  models.forEach(function(md){for(k=0;k<st.K;k++){var y=TH.map(function(t){return probs(md,pars[md],t)[k]});
+    tr.push({x:TH,y:y,mode:"lines",line:{color:COL[md],width:md===st.gen?2.5:1.5,dash:md===st.gen?"solid":"dash"},xaxis:"x",yaxis:"y",hovertemplate:NAME[md]+", category "+k+"<br>θ %{x}: %{y:.3f}<extra></extra>",showlegend:false});
+    if(md===st.gen){var j=TH.reduce(function(b,_,i){return y[i]>y[b]?i:b},0);ann.push({x:TH[j],y:y[j],xref:"x",yref:"y",text:String(k),showarrow:false,yshift:10,font:{size:12,color:"#333"}})}}});
+  if(d.ok){var ends=[];models.forEach(function(md,ix){var y=TH.map(function(t){var P=probs(md,pars[md],t),num=0,den=0;d.keep.forEach(function(c){den+=P[c];if(d.T.indexOf(c)>=0)num+=P[c]});return num/den});
+    tr.push({x:TH,y:y,mode:"lines",line:{color:COL[md],width:2.5,dash:md===st.gen?"solid":"dash"},xaxis:"x2",yaxis:"y2",hovertemplate:NAME[md]+"<br>θ %{x}: %{y:.3f}<extra></extra>",showlegend:false});
+    ends.push({md:md,y:y[y.length-1]})});
+    ends.sort(function(p,q){return p.y-q.y});for(var e=1;e<ends.length;e++)ends[e].ly=Math.max(ends[e].y,(e?ends[e-1].ly:ends[e].y)+0.07);ends[0].ly=ends[0].y;
+    for(e=1;e<ends.length;e++)ends[e].ly=Math.max(ends[e].y,ends[e-1].ly+0.07);
+    var over=ends[ends.length-1].ly-1.02;if(over>0)ends.forEach(function(q){q.ly-=over});
+    ends.forEach(function(q){ann.push({x:4,y:q.ly,xref:"x2",yref:"y2",text:NAME[q.md],showarrow:false,xanchor:"left",xshift:6,font:{color:COL[q.md],size:12}})})}
+  Plotly.react("impP",tr,{margin:{l:60,r:100,t:20,b:45},grid:{rows:2,columns:1,pattern:"independent",roworder:"top to bottom"},
+    xaxis:{range:[-4,4],showticklabels:false,zeroline:false},yaxis:{range:[0,1],title:{text:"Category probability"}},
+    xaxis2:{range:[-4,4],zeroline:false,title:{text:"θ"}},yaxis2:{range:[0,1],title:{text:"Implied probability"}},annotations:ann,
+    plot_bgcolor:"#fff"},{displayModeBar:false,responsive:true})}
+function bind(id,f){document.querySelectorAll("#"+id+" button").forEach(function(b){b.addEventListener("click",function(){document.querySelectorAll("#"+id+" button").forEach(function(x){x.classList.toggle("on",x===b)});f(b.dataset.v);sliders();chips();draw()})})}
+bind("impK",function(v){st.K=+v;defaults()});bind("impG",function(v){st.gen=v});
+defaults();sliders();chips();draw();
+})();
+</script>
