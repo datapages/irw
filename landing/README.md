@@ -68,6 +68,17 @@ pages) source it, so the two cannot drift. The rules were settled by Ben on
   in `replaced_by` (and a ledger rename) that have pages: a pointer, not a
   reason. Recording the retirement with its `replaced_by` is all it takes; in CI
   an unreadable `table_changes.csv` stops the build.
+- **Build-it-yourself tables get a page when their manifest row has a
+  description** (datapages/irw#514). The manifest is `recipes/manifest.csv` in the
+  data repo, read over HTTP like the ledger. Such a page is its own type: it
+  opens with a banner saying the IRW does not host the table and why, then gives
+  the description, size, columns and the `irw_build()` call. It has no Redivis
+  link, no version stamp and no Croissant file, and it is indexed and listed on
+  `/tables/`. A recipe page replaces the table's tombstone. A withdrawn table
+  whose recipe has no description keeps its tombstone, which then links the
+  recipe's entry on `recipes.html`: a pointer, still no reason. A name that is
+  both hosted and in the manifest keeps its hosted page, with a warning in the
+  log. `IRW_RECIPES_URL` points a local run at another manifest.
 
 ## Licence and source in the JSON-LD
 
