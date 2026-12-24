@@ -159,6 +159,7 @@ CACHES <- list(
   "lsirm_interaction_maps" = c("lsirmdata/lsirm_interaction_maps_results_full.rds",
                                "lsirmdata/lsirm_interaction_maps_results_scout.rds"),
   "nominal_imv"            = "nominal_imv_data/nominal_imv_results.rds",
+  "count_dispersion"       = "count_dispersion_data/count_dispersion_results.rds",
   "poly_ladder"            = "poly_ladder_data/poly_ladder_results.rds",
   "rankings_shared"        = "rankings_shared_data/rankings_shared_results.rds",
   "network_psych"          = c("network_psych_data/network_psych_results.rds",

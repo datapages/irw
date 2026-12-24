@@ -1,0 +1,343 @@
+---
+title: "Underdispersed: Counts of Words and Ideas Across the IRW"
+description: |
+  Ask someone to name animals for a minute, or to think of uses for a brick, and
+  the answer is a count. The standard item response model for counts, the Rasch
+  Poisson model, assumes that a person's counts vary as much as a Poisson
+  variable does. Across the open-ended fluency tables in the IRW the counts
+  are underdispersed: they vary less than that, with a variance often near half the
+  expected one. The consequence is practical: a Poisson model overstates the noise in each score, and so understates reliability.
+date: today
+bibliography: count_dispersion_data/references.bib
+format:
+  html:
+    code-fold: true
+    fig-cap-location: top
+    toc: true
+    toc-depth: 2
+execute:
+  echo: true
+  message: false
+  warning: false
+---
+
+```{r}
+#| label: setup
+#| echo: false
+
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(plotly)
+
+theme_set(theme_minimal(base_size = 13) + theme(panel.grid.minor = element_blank()))
+irw_blue <- "#2166ac"
+irw_red  <- "#d73027"
+irw_grey <- "grey50"
+
+cache_path <- "count_dispersion_data/count_dispersion_results.rds"
+if (!file.exists(cache_path))
+  stop("Results not found: run vignettes/count_dispersion_compute.R first.")
+.cache   <- readRDS(cache_path)
+res      <- .cache$summary
+date_run <- .cache$date_run
+main  <- filter(res, set == "main") |> arrange(ratio)
+aside <- filter(res, set == "aside")
+ex    <- .cache$example
+far   <- function(p) sum(p[ex$dist$count <= 2 | ex$dist$count >= 8])
+yang  <- filter(main, table == "yang_2024_aut_fluency")
+n_under <- sum(main$ratio_hi < 1)
+gain_pct <- function(b) 100 * (2^b - 1)
+pct      <- function(b) sub("^[+-]0%", "0%", sprintf("%+.0f%%", gain_pct(b)))
+clear    <- sum(main$bits > 2 * main$bits_se)
+words <- c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+inline_theme <- function(p, h) ggplotly(p, tooltip = "text", height = h) |>
+  layout(margin = list(b = 60), xaxis = list(title = list(standoff = 12))) |> config(displayModeBar = FALSE)
+```
+
+::: {.callout-note appearance="simple"}
+This vignette (the dataset search, the compute script, the analysis design, and
+the writing below) was produced largely by Claude (Anthropic), working from a
+task specification and with human review. Check the compute script
+(`count_dispersion_compute.R`) directly if you are relying on the numbers here.
+:::
+
+{{< include _exploratory.qmd >}}
+
+## Motivation
+
+Most item response models are for answers that are right or wrong, or that sit on
+a rating scale. Some tasks give a count instead: how many animals a person names
+in a minute, or how many uses they can think of for a brick. The classic model for
+such data is the Rasch Poisson counts model. Each person has an ability, each task
+has an easiness, and together they set the expected count.
+
+The model also makes a strong promise about noise: in a Poisson variable the
+variance equals the mean. Nothing about naming animals guarantees that.
+
+### What underdispersion looks like
+
+Two people each average five ideas per object. If the first one's counts are Poisson, a
+run of four objects might go 3, 8, 5, 4: the average is five, but any one object
+can land well away from it. The second person might go 5, 6, 4, 5. The
+averages are the same. The two differ in how far a single count strays from it, and that is
+what dispersion is about. The second person's counts are **underdispersed: they stay closer to the person's own average, task
+after task, than a Poisson variable would.**
+
+Real people look more like the second person. The clearest case is
+`yang_2024_aut_fluency`, the most underdispersed table we have, where `r ex$n`
+people averaged about five ideas over four objects. For the same people, the
+Poisson model expects `r round(100 * far(ex$dist$poisson))`% of single counts to be
+far from five (two or fewer, or eight or more). Only
+`r round(100 * far(ex$dist$observed))`% were. The gap between a person's best and
+worst object should average `r sprintf("%.1f", ex$spread_poisson)` ideas; it was
+`r sprintf("%.1f", ex$spread_observed)`.
+
+```{r}
+#| label: fig-example
+#| fig-cap: !expr 'sprintf("Ideas per object among the %d people who averaged about five (18 to 22 ideas over four objects), and what the Poisson model expects of the same people. Real counts bunch around five.", ex$n)'
+#| code-summary: "Code for this figure"
+
+who <- c(observed = "What people did", poisson = "What the Poisson model expects")
+p <- ex$dist |> filter(count <= 12) |> pivot_longer(c(observed, poisson)) |>
+  mutate(who = factor(who[name], levels = who), tip = sprintf("%s<br>%d ideas: %.0f%% of counts", who, count, 100 * value)) |>
+  ggplot(aes(count, 100 * value, fill = who, text = tip)) +
+  geom_col(position = position_dodge(width = .8), width = .75) +
+  scale_fill_manual(values = setNames(c(irw_blue, "grey70"), who)) +
+  scale_x_continuous(breaks = 0:12) +
+  labs(x = "Ideas given for one object", y = "% of counts", fill = NULL)
+inline_theme(p, 340) |> layout(legend = list(orientation = "h", x = 0, y = 1.15))
+```
+
+This matters because the model treats the scatter as noise. If it expects more noise
+than there is, it trusts each score too little, and reports lower reliability than
+the test deserves.
+
+### The question
+
+@forthmann2020cmp raised this problem and proposed a remedy, a model in which the
+spread is estimated rather than assumed; @beisemann2022 extended it. We ask how
+the assumption fares across the fluency tables in the IRW: how often it fails, in
+which direction, and whether the failure matters.
+
+## Data and methods
+
+### Tables
+
+We start from 17 tables of counts. Ten of them are in the IRW's
+[count collection](https://itemresponsewarehouse.org/collections/count/), which
+requires a recorded time limit or number of opportunities; five more are
+fluency tables whose sources state neither, and two are older word-list tables.
+Ten of the 17 record open-ended production,
+either words (verbal fluency) or ideas (the alternate uses task). We analyze
+`r words[nrow(main)]` of them here, with `r min(main$n_people)` to
+`r max(main$n_people)` people each. The tenth, `lopezhiges_2025_fluency_segments`,
+is set aside pending a check of its records; we report its result separately
+because it differs from the rest. The other seven tables have a ceiling or count errors,
+and they get [their own section](#other-counts).
+
+One of the main tables records each task in timed segments. We add the segments
+back up, because the task is the item. Where people were tested more than once we
+use the first occasion.
+
+### Three steps
+
+1. **A dispersion ratio.** Under the Rasch Poisson model, a person's total says
+   how their counts should be spread over the tasks. The ratio compares the
+   scatter around that expectation with what the model predicts. It is 1 if counts
+   are Poisson. At 0.5, a person's counts scatter around their own average with half
+   the variance a Poisson variable would have. It needs no fitted model.
+   Intervals come from resampling people `r .cache$n_boot` times.
+2. **Prediction of held-out counts.** We fit the Rasch Poisson model and the
+   Conway-Maxwell-Poisson (CMP) counts model, which adds one number for the
+   spread and is parametrized by its mean [@huang2017]. Each count is hidden once,
+   in ten folds, and we compare the probabilities the two models gave it.
+3. **Reliability.** Each fitted model implies a reliability for the total count.
+   We set both beside coefficient alpha, which makes no assumption about the
+   distribution of the counts.
+
+```{r}
+#| label: ratio-function
+#| eval: false
+
+# w: a person x task matrix of counts
+ratio <- function(w) {
+  w <- w[rowSums(w) > 0, , drop = FALSE]
+  e <- outer(rowSums(w), colSums(w) / sum(w))          # expected counts
+  sum((w - e)^2 / e) / ((nrow(w) - 1) * (ncol(w) - 1)) # 1 = Poisson
+}
+```
+
+On simulated data the steps behave as they should: Poisson counts give a ratio
+near 1 and no gain from the flexible model, and underdispersed counts are recovered as
+such. That test is part of the compute script (`selftest`). Both models also match
+`glmmTMB` on small simulated datasets.
+
+## Results
+
+### Counts are underdispersed in every main table
+
+All `r words[nrow(main)]` ratios are below 1, and `r if (n_under == nrow(main)) "so are all of their intervals" else paste(n_under, "of their intervals are too")`.
+The median is `r sprintf("%.2f", median(main$ratio))`: the variance is
+a little over half what the model says.
+
+```{r}
+#| label: fig-ratio
+#| fig-cap: "Dispersion ratio in each fluency table, with 95% intervals. The dashed line marks Poisson counts; left of it, counts are underdispersed. Hover for details."
+#| code-summary: "Code for this figure"
+
+p <- main |>
+  mutate(source = factor(source, levels = rev(source)),
+         tip = sprintf("%s<br>%d people, %d tasks<br>ratio %.2f [%.2f, %.2f]",
+                       table, n_people, n_tasks, ratio, ratio_lo, ratio_hi)) |>
+  ggplot(aes(ratio, source, colour = task, text = tip)) +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = irw_grey) +
+  geom_segment(aes(x = ratio_lo, xend = ratio_hi, yend = source), linewidth = .8) +
+  geom_point(size = 3) +
+  annotate("text", x = 1.01, y = nrow(main) + .75, label = "Poisson", colour = irw_grey, hjust = 0) +
+  scale_colour_manual(values = c(Ideas = irw_blue, Words = irw_red)) +
+  scale_x_continuous(limits = c(.2, 1.1), breaks = seq(.2, 1, .2)) +
+  coord_cartesian(ylim = c(.5, nrow(main) + 1)) +
+  labs(x = "Dispersion ratio (1 = Poisson)", y = NULL, colour = NULL)
+inline_theme(p, 400) |> style(textposition = "right", traces = 6) |>
+  layout(legend = list(orientation = "h", x = 0, y = 1.12))
+```
+
+### The flexible model usually predicts better
+
+Letting the spread vary improves the prediction of held-out counts clearly (by
+more than two standard errors) in `r words[clear]` of the `r words[nrow(main)]` tables. The
+largest gain is in `yang_2024_aut_fluency`, where the flexible model gave a typical
+hidden count `r round(gain_pct(yang$bits))`% more probability than the Poisson
+model did.
+
+```{r}
+#| label: tbl-gain
+#| tbl-cap: "Extra probability the flexible model gives a held-out count, compared with the Poisson model (geometric mean). The range is plus or minus two standard errors, with people as the unit."
+#| code-summary: "Code for this table"
+
+main |> arrange(desc(bits)) |>
+  transmute(Source = source, Task = task, People = n_people, Tasks = n_tasks,
+            `Mean count` = sprintf("%.1f", mean_count),
+            `Gain` = pct(bits),
+            `Range` = paste(pct(bits - 2 * bits_se), "to", pct(bits + 2 * bits_se))) |>
+  knitr::kable(align = "llrrrrr")
+```
+
+### The Poisson model understates reliability
+
+This is where the assumption costs something. The Poisson model's reliability is
+below alpha in `r if (all(main$rel_pois < main$alpha)) "every one" else words[sum(main$rel_pois < main$alpha)]` of the `r words[nrow(main)]` tables, by
+`r sprintf("%.2f", median(main$alpha - main$rel_pois))` at the median and by
+`r sprintf("%.2f", max(main$alpha - main$rel_pois))` at most. In
+`yang_2024_aut_fluency` it reports `r sprintf("%.2f", yang$rel_pois)`, which many
+would call poor, for a test whose alpha is `r sprintf("%.2f", yang$alpha)`. The
+flexible model lands within `r sprintf("%.2f", max(abs(main$alpha - main$rel_cmp)))`
+of alpha everywhere.
+
+```{r}
+#| label: fig-reliability
+#| fig-cap: "Reliability of the total count: what each model implies, and coefficient alpha. Tables run from the most underdispersed at the top, as in the ratio figure. Hover for details."
+#| code-summary: "Code for this figure"
+
+kinds <- c(rel_pois = "Poisson model", rel_cmp = "Flexible (CMP) model", alpha = "Alpha")
+rel <- main |> mutate(source = factor(source, levels = rev(source))) |>
+  select(table, source, all_of(names(kinds))) |>
+  pivot_longer(all_of(names(kinds)), names_to = "k", values_to = "value") |>
+  mutate(kind = factor(kinds[k], levels = kinds), tip = sprintf("%s<br>%s: %.2f", table, kind, value))
+p <- ggplot(rel, aes(value, source)) +
+  geom_line(aes(group = source), colour = "grey80", linewidth = .8) +
+  geom_point(aes(colour = kind, shape = kind, text = tip), size = 3) +
+  scale_colour_manual(values = setNames(c(irw_red, irw_blue, "black"), kinds)) +
+  scale_shape_manual(values = setNames(c(16, 16, 4), kinds)) +
+  scale_x_continuous(limits = c(.6, 1)) +
+  coord_cartesian(ylim = c(.5, nrow(main) + .5)) +
+  labs(x = "Reliability", y = NULL, colour = NULL, shape = NULL)
+inline_theme(p, 400) |> layout(legend = list(orientation = "h", x = 0, y = 1.12))
+```
+
+### The table set aside
+
+`lopezhiges_2025_fluency_segments` has a ratio of `r sprintf("%.2f", aside$ratio)`
+[`r sprintf("%.2f", aside$ratio_lo)`, `r sprintf("%.2f", aside$ratio_hi)`], so it
+does not share the pattern. It mixes category tasks (animals, clothes) with letter
+tasks. Within each kind counts are again underdispersed; the extra scatter
+comes from people who are better at one kind than the other. That is a reminder
+that the ratio mixes two things: counts that stay close to a person's level lower it, and uneven skills raise it.
+
+### Other counts {#other-counts}
+
+Not every count is open ended. In the d2 test of attention a child can only read
+the characters on the line, and in word-list recall there are only 15 words to
+remember. Counts near a ceiling have less room to vary, so a ratio below 1 is no
+surprise. The better comparison is a model in which each opportunity is a separate
+success or failure, and against that the picture is mixed: three of the four
+tables fall below it and one above. Error counts follow no single pattern. Missed
+targets on the d2 are overdispersed and wrong marks are close to Poisson, but wrong
+words produced in word-list learning are underdispersed. The two word-list studies
+need one more caution: each repeats the same list, so their very low recall ratios
+partly reflect people recalling the same words again.
+
+```{r}
+#| label: tbl-other
+#| tbl-cap: "Dispersion ratios for counts with a ceiling and for error counts. The last column is the ratio expected if every opportunity were an independent success or failure."
+#| code-summary: "Code for this table"
+
+res |> filter(set %in% c("ceiling", "errors")) |>
+  arrange(set) |>
+  transmute(Table = table, Kind = recode(set, ceiling = "Has a ceiling", errors = "Errors"),
+            People = n_people, `Mean count` = sprintf("%.1f", mean_count),
+            `Ratio [95% interval]` = sprintf("%.2f [%.2f, %.2f]", ratio, ratio_lo, ratio_hi),
+            `Expected with a ceiling` = ifelse(is.na(binom), "", sprintf("%.2f", binom))) |>
+  knitr::kable(align = "llrrrr")
+```
+
+## Limitations
+
+- **Few studies, mostly small.** The main result rests on `r words[nrow(main)]` tables
+  from eight sources; the two Forthmann tables come from the same people.
+- **No explanation.** The ratio shows that counts are underdispersed, not why. People may settle on a number of ideas and stop there, or a
+  time limit may pace everyone. The tables cannot separate these.
+- **Counts depend on cleaning.** Research teams differ in which ideas they
+  discard. In some tables a person with no ideas for an object has no row, so
+  zeros may be missing.
+- **Alpha is a yardstick, not the truth.** It is usually a lower bound, but it is
+  too high if people's errors are correlated across tasks.
+- **One spread per table.** The flexible model here gives every task the same
+  dispersion and the same discrimination. @beisemann2022 relaxes the second.
+- **Time limits** are not recorded for five of the `r words[nrow(main)]` tables.
+
+## Data sources
+
+| Source | Reference |
+|---|---|
+| Yang 2024 | Yang, Zhang, Sun & Hou (2024), [doi:10.3758/s13428-023-02313-z](https://doi.org/10.3758/s13428-023-02313-z) |
+| Pisanu 2026 | Pisanu, Monachesi, Lucia, Fornaro & Rumiati (2026), [osf.io/d54up](https://osf.io/d54up/) |
+| Dumas & Organisciak 2022 | Dumas, Organisciak & Doherty (2021), [doi:10.1037/aca0000319](https://doi.org/10.1037/aca0000319) |
+| Forthmann 2024 | Forthmann & Myszkowski (2024), [osf.io/a9qnc](https://osf.io/a9qnc/) |
+| Zielińska 2023 | Zielińska, Organisciak, Dumas & Karwowski (2023), [doi:10.1016/j.tsc.2023.101414](https://doi.org/10.1016/j.tsc.2023.101414) |
+| Dumas 2024 | Dumas, Dong, Kagan & Campbell (2024), [doi:10.1080/10400419.2024.2371725](https://doi.org/10.1080/10400419.2024.2371725) |
+| Giffoni Peixoto 2026 | Giffoni M. N. P. Peixoto & Almondes (2026), [doi:10.5281/zenodo.24114044](https://doi.org/10.5281/zenodo.24114044) |
+| Kautto 2022 | Kautto & Lehtinen (2022), [osf.io/95q3j](https://osf.io/95q3j/) |
+| López-Higes 2025 | López-Higes (2025), [doi:10.5281/zenodo.17077488](https://doi.org/10.5281/zenodo.17077488) |
+| d2 tables | Van Calster et al. (2024), [doi:10.5281/zenodo.10527033](https://doi.org/10.5281/zenodo.10527033) |
+| Word-list learning tables | Mancone et al. (2024), [doi:10.7717/peerj.18195](https://doi.org/10.7717/peerj.18195) |
+
+## Reproducibility
+
+{{< include ../components/_data-version.qmd >}}
+
+{{< include ../components/_source-links.qmd >}}
+
+Results were computed on `r format(date_run, "%B %d, %Y")`. To regenerate, from the
+project root:
+
+```bash
+OMP_NUM_THREADS=1 RENV_CONFIG_AUTOLOADER_ENABLED=FALSE Rscript vignettes/count_dispersion_compute.R
+quarto render vignettes/count_dispersion.qmd
+```
+
+---
+
+## References
