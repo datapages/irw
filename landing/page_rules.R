@@ -108,14 +108,24 @@ blank <- function(x) {
 slug_of <- function(x) tolower(x)
 
 # Which collections get a page of their own at /collections/<slug>/
-# (ben-domingue/irw#4090). The collections built by a pattern over the recorded
-# construct name (`tagged-subset-only`) do not, until their member lists have
-# been reviewed table by table: the pattern admits tables whose construct name
-# is a study title, and a page would list them. Read by the emitter, which
-# writes the pages, and by collections.qmd, which links to them.
+# (ben-domingue/irw#4090): every collection in the registry. The ones built by a
+# pattern over the recorded construct name (`tagged-subset-only`) had none until
+# their member lists were reviewed table by table; see REVIEWED_COLLECTIONS. Read
+# by the emitter, which writes the pages, and by collections.qmd, which links to
+# them.
 collection_has_page <- function(coverage) {
-  !is.na(coverage) & nzchar(coverage) & coverage != "tagged-subset-only"
+  !is.na(coverage) & nzchar(coverage)
 }
+
+# The pattern-built collections whose members were reviewed table by table, and
+# when (ben-domingue/irw#4090): wrong matches were excluded and missed tables
+# added. A new pattern-built collection is not reviewed until it is added here,
+# and its page then says only that a pattern chose its tables.
+REVIEWED_COLLECTIONS <- c("affect_panas", "anxiety", "big_five", "dark_triad",
+  "depression", "intl_assessment", "math", "mindfulness", "promis",
+  "reading_vocab", "self_esteem", "wellbeing")
+REVIEWED_WHEN <- "December 2026"
+collection_reviewed <- function(slug) slug %in% REVIEWED_COLLECTIONS
 
 # A small tab-separated list with a header row; '#' starts a comment. Missing
 # file -> empty frame, so a checkout without the file still renders.

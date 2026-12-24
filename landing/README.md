@@ -183,9 +183,10 @@ and the collections that overlap it. It reads nothing itself; the emitter hands
 it the registry, the memberships and the facts it gathered for each table page.
 
 - **Which collections get one** is `collection_has_page()` in `page_rules.R`,
-  shared with `collections.qmd`, which links to the pages. The collections built
-  by a pattern over construct names (`tagged-subset-only`) have none until their
-  member lists are reviewed; see #4090.
+  shared with `collections.qmd`, which links to the pages: every collection in
+  the registry. `REVIEWED_COLLECTIONS`, beside it, names the ones built by a
+  pattern over construct names (`tagged-subset-only`) whose members have been
+  reviewed table by table (#4090); it sets what their pages say about coverage.
 - **Only tables with a page are listed**, so a page's count can be lower than the
   registry's `n_tables`.
 - The pages are in `sitemap-collections.xml`. `/collections/` itself redirects to

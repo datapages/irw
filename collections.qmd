@@ -89,6 +89,10 @@ fmt <- function(n) format(n, big.mark = ",")
 searched_txt <- if (is.na(n_searched)) "the tables" else
   glue("the **{fmt(n_searched)} of {fmt(n_total)}** tables")
 n_part <- sum(reg$coverage == "tagged-subset-only")
+n_rev  <- sum(reg$coverage == "tagged-subset-only" & collection_reviewed(reg$collection))
+rev_txt_all <- if (n_rev) glue(
+  "{if (n_rev == n_part) 'Their' else paste(n_rev, 'of their')} member lists were reviewed ",
+  "table by table in {REVIEWED_WHEN}: wrong matches were removed and missed tables added. ") else ""
 
 ## The hand-curated lists carry a date now, for the same reason the tagged ones
 ## carry a denominator: `curated-only` says a human chose the members and says
@@ -181,11 +185,11 @@ cat(glue(
   'Every membership records the basis on which it was decided --- see ',
   '`irw_collection_members()` --- so you can inspect a collection and form your own view; ',
   'please do so before using one as the sample for an analysis.\n\n',
-  '**Coverage is also uneven.** Collections built from the tag annotations searched only ',
-  '{searched_txt} whose tags include a construct name, and that field is unevenly ',
-  'filled across the warehouses. {n_part} of the ',
-  '{nrow(reg)} collections below are marked `tagged-subset-only` for that reason: they are ',
-  'useful starting points, but they are not exhaustive. ',
+  '**Coverage is also uneven.** {n_part} of the {nrow(reg)} collections below are built by a ',
+  'pattern over the construct name in a table\'s tags, and marked `tagged-subset-only`. ',
+  '{rev_txt_all}',
+  'The pattern reads only {searched_txt} whose tags include a construct name, and that field ',
+  'is unevenly filled across the warehouses, so a table that belongs may still be missing. ',
   '{shard_gap}',
   'Treat them as "the ones we know of", not "all of them".\n\n',
   '**And a hand-curated collection is a snapshot.** {cur_txt}',
@@ -269,6 +273,7 @@ cat('
 <style>
 .coll-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.85rem; font-weight: 400; color: #6c757d; margin-left: 0.5rem; }
 .coll-n { font-weight: 600; color: #212529; }
+.coll-n a, .ex-count a { text-decoration: underline; }
 .coll-cov { font-size: 0.72rem; padding: 0.12rem 0.5rem; border-radius: 100px; margin-left: 0.4rem;
   background: #e8f1fb; color: #1a5c9e; white-space: nowrap; }
 .coll-cov.partial { background: #f6ead6; color: #8f5410; }
@@ -327,7 +332,7 @@ exact_instruments <- function() {
     'A note after the basis marks a partial table (`partial: 18/20 items`) or a single subscale ',
     '(`subscale: anxiety (7/21)`). For the strictly verified set, keep members whose basis starts ',
     'with `wording`. The method is written up in the ',
-    '[collections README](https://github.com/ben-domingue/irw/blob/main/src/collections/README).\n\n'))
+    '[collections README](https://github.com/ben-domingue/irw/blob/main/collections/README).\n\n'))
   rows_html <- vapply(seq_len(nrow(ex)), function(i) {
     r  <- ex[i, ]
     mm <- m[m$collection == r$collection, ]
@@ -349,13 +354,15 @@ exact_instruments <- function() {
       '<td><span class="ex-pill"><span class="ex-sw ex-{b}"></span>{b}</span></td>',
       '<td>{ifelse(is.na(note), "", paste0(\'<span class="ex-note">\', htmlEscape(note), "</span>"))}</td></tr>'),
       collapse = "")
+    n_txt <- if (isTRUE(collection_has_page(r$coverage)))
+      glue('<a href="collections/{r$collection}/"><b>{n}</b> tables</a>') else glue('<b>{n}</b> tables')
     page <- if (isTRUE(collection_has_page(r$coverage))) glue(
       '<p class="ex-what"><a href="collections/{r$collection}/">{htmlEscape(r$label)} collection page</a>: ',
       'sizes, licences, source studies and code for these tables.</p>') else ""
     glue('<details class="ex-coll" id="{r$collection}" data-slug="{r$collection}">',
       '<summary><span class="ex-title"><span class="ex-label">{htmlEscape(r$label)}</span>',
       '<code>{r$collection}</code></span>',
-      '<span class="ex-count"><b>{n}</b> tables &middot; {cnt[["wording"]]} wording{rev_txt}</span>',
+      '<span class="ex-count">{n_txt} &middot; {cnt[["wording"]]} wording{rev_txt}</span>',
       '<span class="ex-bar" aria-hidden="true">{bar}</span></summary>',
       '<div class="ex-body">{if (!is.na(what)) paste0("<p class=\\"ex-what\\">", htmlEscape(what), "</p>") else ""}{page}',
       '<div class="ex-tbl"><table><thead><tr><th>Table</th><th>Basis</th><th>Note</th></tr></thead>',
@@ -410,6 +417,7 @@ for (k in KIND_META$kind) {
     desc <- str_squish(str_remove(r$definition, "\\s*\\(searched the.*?\\)\\s*$"))
     desc <- str_squish(str_remove(desc, "\\s*\\(hand-curated;.*?\\)\\s*$"))
     cov_txt <- dplyr::case_when(
+      partial & collection_reviewed(r$collection) ~ glue("pattern, reviewed {REVIEWED_WHEN}"),
       r$coverage == "tagged-subset-only" & !is.na(n_searched) ~ glue("of {fmt(n_searched)} searched"),
       r$coverage == "tagged-subset-only" ~ "partial search",
       r$coverage == "curated-only" & !is.na(cur_rev[reg$collection == r$collection][1]) ~
@@ -423,15 +431,19 @@ for (k in KIND_META$kind) {
       r$coverage == "curated-only"       ~ "curated",
       TRUE                               ~ ""
     )
-    ##A collection with its own page links to it; one without is still
-    ##addressable here, as collections.html#<slug>.
-    lab <- if (isTRUE(collection_has_page(r$coverage)))
+    ##A collection with its own page links to it, from its name and from its
+    ##table count; one without is still addressable here, as
+    ##collections.html#<slug>. The emitter writes no page for an empty one.
+    has_page <- isTRUE(collection_has_page(r$coverage)) && r$n_tables > 0
+    lab <- if (has_page)
       glue('<a href="collections/{r$collection}/">{r$label}</a>') else r$label
+    n_txt <- glue('{r$n_tables} {plural(r$n_tables, "table", "tables")}')
+    if (has_page) n_txt <- glue('<a href="collections/{r$collection}/">{n_txt}</a>')
     cat(as.character(HTML(glue(
       '<div class="entry entry-static" id="{r$collection}"><div class="entry-row">',
       '<span class="entry-title">{lab}<span class="coll-code">{r$collection}</span></span>',
       '<span class="entry-teaser">{htmlEscape(desc)}</span>',
-      '<span class="entry-meta"><span class="coll-n">{r$n_tables} tables</span>',
+      '<span class="entry-meta"><span class="coll-n">{n_txt}</span>',
       '{if (r$n_recipe_tables > 0) paste0(\'<a class="coll-recipe" href="recipes.html" title="Build-it-yourself tables, not on Redivis">+\', r$n_recipe_tables, \' to build</a>\') else ""}',
       '<span class="coll-cov {cov_cls}">{cov_txt}</span></span>',
       '</div></div>\n'
@@ -445,10 +457,13 @@ for (k in KIND_META$kind) {
 ## How collections are built
 
 Each collection is one row in a [version-controlled
-registry](https://github.com/ben-domingue/irw/blob/main/src/collections/registry.csv)
+registry](https://github.com/ben-domingue/irw/blob/main/collections/registry.csv)
 carrying its definition and the rule that produces its membership --- the
 presence of a column (`treat` for `rct`, `qmatrix*` for `q_matrix`), or a
-pattern over the recorded construct name. `continuous_response` is assembled by
+pattern over the recorded construct name, corrected by reviewed lists of tables
+to [add](https://github.com/ben-domingue/irw/tree/main/collections/curated) and
+[exclude](https://github.com/ben-domingue/irw/tree/main/collections/excluded).
+`continuous_response` is assembled by
 hand, because the available signals disagree too often for a rule to settle it.
 The exact-instrument collections are also assembled by hand: a script proposes
 candidates and checks their item text against the instrument's wording, and
