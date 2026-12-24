@@ -21,7 +21,9 @@ irw_meta <- redivis$user("datapages")$dataset("irw_meta:bdxt")
 metadata_table <- irw_meta$table("metadata")$to_tibble()
 
 metadata <- metadata_table |>
-  mutate(table = str_to_lower(table)) |>
+  ## `table_name` keeps the published spelling for the CSV download; everything
+  ## on this page joins on the lowercase `table`.
+  mutate(table_name = table, table = str_to_lower(table)) |>
   mutate(variable = str_split(variables, "\\| "),
          prefix = str_extract_all(variables, "(?<= )[A-z_]*?(?=_)") |>
            map(unique) |> map(sort)) |>
@@ -272,4 +274,25 @@ ojs_define(vars = var_vals)
 ojs_define(color_vars = color_vars)
 ojs_define(collection_opts = collection_opts)
 ojs_define(collection_key = collection_key)
+
+# How each collection was put together, for the note shown when one is chosen.
+# The searched/total counts and the revision date are parsed out of the registry
+# definition, as collections.qmd does; a definition without them gives NA and the
+# note leaves the number out.
+source(file.path("landing", "page_rules.R"))
+searched <- str_match(collections_reg$definition,
+                      "searched the ([0-9,]+) of ([0-9,]+) tables that have a construct name")
+collection_info <- collections_reg |>
+  transmute(collection, label, coverage,
+            n_searched = searched[, 2], n_total = searched[, 3],
+            revised = str_match(definition, "member list last revised ([0-9]{4}-[0-9]{2}-[0-9]{2})")[, 2],
+            href = if_else(collection_has_page(coverage),
+                           paste0("/collections/", collection, "/"),
+                           paste0("/collections.html#", collection)))
+ojs_define(collection_info = collection_info)
+
+# The newest IRW version when the page was built, written into the CSV download.
+# Empty if the version manifest cannot be read.
+source(file.path("components", "data_version.R"))
+ojs_define(irw_version_built = as.character(.irw_live_version(NULL)$version %||% ""))
 ```

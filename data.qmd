@@ -174,6 +174,23 @@ viewof prefix = yamultiselect(vars.prefix, { label: "Variable prefix" })
 viewof collection_sel = yamultiselect(collection_opts, { label: "Collection" })
 ```
 
+```{ojs collection-note}
+// How each chosen collection was put together, so a short or empty result is not
+// read as "no such tables exist". Wording follows `coverage` in the registry.
+{
+  const info = new Map(transpose(collection_info).map(d => [d.collection, d]));
+  const how = (d) =>
+    d.coverage === "tagged-subset-only"
+      ? `a partial search. Only ${d.n_searched ? `the ${d.n_searched} of ${d.n_total} tables` : "tables"} with a construct name were searched, so some matching tables may be missing.`
+    : d.coverage === "curated-only"
+      ? `a hand-picked list${d.revised ? `, last revised ${d.revised}` : ""}. Tables added since then may not have been checked.`
+      : "found from the columns each table has, so every documented table was checked.";
+  const chosen = collection_vals.map(c => info.get(c)).filter(d => d);
+  return chosen.length ? html`<div class="pullout">${chosen.map(d =>
+    html`<p><a href="${d.href}">${d.label}</a>: ${how(d)}</p>`)}</div>` : html``;
+}
+```
+
 :::
 :::
 
@@ -359,6 +376,52 @@ html`<i>Filtered to <b>${ds.length.toLocaleString("en")}</b> datasets.${
         : "are missing a bibliography entry or quantitative descriptors"}.`
     : html` ${md.length.toLocaleString("en")} datasets are available to filter.`
 }</i>`
+```
+
+```{ojs csv-download}
+// The filters in force, in words, for the download. Unlike the R snippet this
+// covers every filter on the page, including item text and a ticked "NA".
+filter_text = [
+  use_qual_filters ? "only tables with tags" : null,
+  ...range_inputs.map(({ v, vals }) => is_default_range(v, vals) ? null
+    : `${v}: ${Math.pow(vi[v].base, vals[0])} to ${Math.pow(vi[v].base, vals[1])}`),
+  ...var_inputs.map(({ v, vals }) => vals.length ? `${v}: ${vals.join(" or ")}` : null),
+  collection_vals.length ? `collection: ${collection_vals.join(" or ")}` : null,
+  ...(use_qual_filters ? overlap_inputs.map(({ v, vals }) => is_default_overlap(v, vals) ? null
+    : `${v}: ${vals.length ? vals.join(" or ") : "(none ticked)"}`) : [])
+].filter(e => e !== null).join("; ") || "none"
+
+// One row per table in the current selection. The IRW version and the filters
+// repeat on every row, so the file stays a plain CSV and still says what it is.
+selection_csv = (tables) => {
+  const version = String(arrayify(irw_version_built)[0] ?? "");
+  const text = (x) => x === null || x === undefined ? "" : arrayify(x).filter(v => v !== "NA").join(" | ");
+  return d3.csvFormat(tables.map(d => ({
+    table: d.table_name,
+    ...Object.fromEntries(Object.keys(vi).map(v => [v, d[v]])),
+    longitudinal: text(d.longitudinal),
+    collections: as_array(d.collection).join(" | "),
+    license: text(d.license),
+    reference: text(d.reference),
+    doi: text(d.doi),
+    source_url: text(d.data_url),
+    irw_url: text(d.url),
+    irw_version: version,
+    filters: filter_text
+  })));
+}
+
+{
+  if (ds.length === 0) return html``;
+  const button = html`<button type="button" class="btn btn-sm btn-outline-primary">Download these ${ds.length.toLocaleString("en")} tables as a list (CSV)</button>`;
+  button.onclick = () => {
+    const url = URL.createObjectURL(new Blob([selection_csv(ds)], {type: "text/csv;charset=utf-8"}));
+    const a = html`<a href="${url}" download="irw_tables.csv"></a>`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return html`<div style="margin: 0.5rem 0;">${button} <small>Table names, sizes, licenses and references, with the IRW version and your filters. It does not contain the responses.</small></div>`;
+}
 ```
 
 ```{ojs table-funs}
