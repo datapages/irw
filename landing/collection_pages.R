@@ -101,19 +101,28 @@ coll_definition <- function(def, exact) {
     d <- sub("^(.*?Not members[^.]*\\.).*$", "\\1", d)
     d <- sub(" \\(basis then notes it, e\\.g\\. \"subscale: \\.\\.\\.\"\\)", "", d)
   }
+  # Pointers to the data repo's issues, for its maintainers rather than a reader.
+  d <- gsub("\\s*\\([^()]*#[0-9]+\\)", "", d)
   trimws(d)
 }
 
 # `backticks` in registry prose become <code>.
 coll_code <- function(x) gsub("`([^`]+)`", "<code>\\1</code>", esc(x))
 
-coll_coverage <- function(coverage, definition) {
+coll_coverage <- function(coverage, definition, slug) {
   rev <- regmatches(definition, regexpr("[0-9]{4}-[0-9]{2}-[0-9]{2}(?=, not re-checked)",
                                         definition, perl = TRUE))
   if (identical(coverage, "curated-only")) paste0(
     "Hand-curated, table by table", if (length(rev)) paste0("; list last revised ", rev) else "",
     ". It is not re-checked when tables are added, so a table that qualifies may ",
     "have entered the IRW since.")
+  else if (identical(coverage, "tagged-subset-only")) paste0(
+    "Matched by a pattern over each table's recorded construct name",
+    if (collection_reviewed(slug)) paste0(", then reviewed table by table in ", REVIEWED_WHEN,
+      ": wrong matches were removed and missed tables added. Tables added since are ",
+      "matched by the pattern alone, and one with no construct name recorded is not matched")
+    else ". A table with no construct name recorded is not matched",
+    ", so some that belong may be missing.")
   else paste0("Assigned from the published metadata of every documented table, so the ",
               "list is complete for what the IRW holds.")
 }
@@ -157,7 +166,7 @@ build_collection_page <- function(r, m, related, irw_version) {
     kv("Items per table", paste0("median ", num_fmt(stats::median(items, na.rm = TRUE)),
        ", range ", num_fmt(min(items, na.rm = TRUE)), " to ", num_fmt(max(items, na.rm = TRUE)))),
     kv("Licences", coll_pills(lic)),
-    kv("Coverage", esc(coll_coverage(chr(r$coverage), chr(r$definition)))))
+    kv("Coverage", esc(coll_coverage(chr(r$coverage), chr(r$definition), slug))))
 
   lg <- trimws(unlist(strsplit(m$lang[nzchar(m$lang)], "[,;]")))
   lg <- lg[nzchar(lg) & toupper(lg) != "NA"]
@@ -356,7 +365,7 @@ emit_collection_pages <- function(coll, cmem, info, irw_version) {
                paste0("  <url><loc>", sort(urls, method = "radix"), "</loc></url>"),
                "</urlset>"), file.path("_site", "sitemap-collections.xml"))
   message("[landing] emitted ", length(urls), " collection pages; ", length(skipped),
-          " collections have none (rule-built from construct names, or no member with a page): ",
+          " collections have none (no member with a page): ",
           paste(skipped, collapse = ", "))
   invisible(urls)
 }
