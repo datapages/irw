@@ -1,5 +1,7 @@
 ---
 title: "IRW Collections"
+pagetitle: "IRW Collections: item response datasets by study design, instrument and construct"
+description-meta: "Item Response Warehouse tables grouped by study design (randomized trials, response times, longitudinal), by instrument (PHQ-9, GAD-7, Big Five inventories) and by construct, each with its tables ready to fetch."
 ---
 
 ```{r}
@@ -10,6 +12,10 @@ library(stringr)
 library(glue)
 library(htmltools)
 library(irw)
+
+##collection_has_page(): which collections have a page at collections/<slug>/.
+##The emitter writes those pages after this one renders; the rule is shared.
+source(file.path("landing", "page_rules.R"))
 
 reg <- irw_collections()
 ##Build-it-yourself (recipe) tables (ben-domingue/irw#3956) need irw with
@@ -343,12 +349,15 @@ exact_instruments <- function() {
       '<td><span class="ex-pill"><span class="ex-sw ex-{b}"></span>{b}</span></td>',
       '<td>{ifelse(is.na(note), "", paste0(\'<span class="ex-note">\', htmlEscape(note), "</span>"))}</td></tr>'),
       collapse = "")
-    glue('<details class="ex-coll" data-slug="{r$collection}">',
+    page <- if (isTRUE(collection_has_page(r$coverage))) glue(
+      '<p class="ex-what"><a href="collections/{r$collection}/">{htmlEscape(r$label)} collection page</a>: ',
+      'sizes, licences, source studies and code for these tables.</p>') else ""
+    glue('<details class="ex-coll" id="{r$collection}" data-slug="{r$collection}">',
       '<summary><span class="ex-title"><span class="ex-label">{htmlEscape(r$label)}</span>',
       '<code>{r$collection}</code></span>',
       '<span class="ex-count"><b>{n}</b> tables &middot; {cnt[["wording"]]} wording{rev_txt}</span>',
       '<span class="ex-bar" aria-hidden="true">{bar}</span></summary>',
-      '<div class="ex-body">{if (!is.na(what)) paste0("<p class=\\"ex-what\\">", htmlEscape(what), "</p>") else ""}',
+      '<div class="ex-body">{if (!is.na(what)) paste0("<p class=\\"ex-what\\">", htmlEscape(what), "</p>") else ""}{page}',
       '<div class="ex-tbl"><table><thead><tr><th>Table</th><th>Basis</th><th>Note</th></tr></thead>',
       '<tbody>{trs}</tbody></table></div></div></details>')
   }, "")
@@ -414,9 +423,13 @@ for (k in KIND_META$kind) {
       r$coverage == "curated-only"       ~ "curated",
       TRUE                               ~ ""
     )
+    ##A collection with its own page links to it; one without is still
+    ##addressable here, as collections.html#<slug>.
+    lab <- if (isTRUE(collection_has_page(r$coverage)))
+      glue('<a href="collections/{r$collection}/">{r$label}</a>') else r$label
     cat(as.character(HTML(glue(
-      '<div class="entry entry-static"><div class="entry-row">',
-      '<span class="entry-title">{r$label}<span class="coll-code">{r$collection}</span></span>',
+      '<div class="entry entry-static" id="{r$collection}"><div class="entry-row">',
+      '<span class="entry-title">{lab}<span class="coll-code">{r$collection}</span></span>',
       '<span class="entry-teaser">{htmlEscape(desc)}</span>',
       '<span class="entry-meta"><span class="coll-n">{r$n_tables} tables</span>',
       '{if (r$n_recipe_tables > 0) paste0(\'<a class="coll-recipe" href="recipes.html" title="Build-it-yourself tables, not on Redivis">+\', r$n_recipe_tables, \' to build</a>\') else ""}',

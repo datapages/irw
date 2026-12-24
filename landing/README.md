@@ -173,10 +173,32 @@ A generic data URL groups loosely: `openpsychometrics.org/_rawdata` puts 21
 unrelated scales in one family, and a CRAN package page groups that package's
 example datasets. "From the same source" is still true of them.
 
+## Collection pages
+
+`landing/collection_pages.R`, sourced by the emitter, writes a page per
+collection at `/collections/<slug>/` (ben-domingue/irw#4090): what the
+collection is, its size, licences and languages, code to fetch it, a sortable
+list of its member tables linking to their pages, the studies they come from,
+and the collections that overlap it. It reads nothing itself; the emitter hands
+it the registry, the memberships and the facts it gathered for each table page.
+
+- **Which collections get one** is `collection_has_page()` in `page_rules.R`,
+  shared with `collections.qmd`, which links to the pages. The collections built
+  by a pattern over construct names (`tagged-subset-only`) have none until their
+  member lists are reviewed; see #4090.
+- **Only tables with a page are listed**, so a page's count can be lower than the
+  registry's `n_tables`.
+- The pages are in `sitemap-collections.xml`. `/collections/` itself redirects to
+  `collections.html`.
+- Same determinism rule as the table pages.
+
+To check the pages without Redivis credentials, call `emit_collection_pages()` with data frames
+built from the data repo's `metadata/*.csv`.
+
 ## Sitemaps
 
 `https://itemresponsewarehouse.org/sitemap.xml`, the URL `robots.txt` names and
-Search Console holds, is a sitemap index over two files:
+Search Console holds, is a sitemap index over three files:
 
 - `sitemap-tables.xml`, written by this emitter: `/tables/` and every page
   except the flagged and tombstoned ones. No `<lastmod>`: nothing the emitter
@@ -190,7 +212,10 @@ Search Console holds, is a sitemap index over two files:
   lastmod at all). Directory index pages are listed as `/` and `/vignettes/`,
   matching their canonical tags. Pages with a robots `noindex` are left out.
 
-`write_sitemaps.R` fails the build if either file passes the protocol's 50,000
+- `sitemap-collections.xml`, written by `collection_pages.R`: one URL per
+  collection page, no `<lastmod>` for the same reason.
+
+`write_sitemaps.R` fails the build if any of them passes the protocol's 50,000
 URLs or 50MB.
 
 ## URLs
