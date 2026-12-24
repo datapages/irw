@@ -42,7 +42,9 @@ import {yamultiselect} from '@saneef/yet-another-multi-select'
 
 md_tagged = transpose(datasets_tagged)
 md_notags = transpose(datasets_all)
-md = use_qual_filters ? md_tagged : md_notags
+// Not `md`: that is the OJS standard library's Markdown tag, which Quarto itself
+// calls on this page, and a cell of that name replaces it.
+md_active = use_qual_filters ? md_tagged : md_notags
 // ojs_define() wraps a scalar from R in a length-1 array on some Quarto
 // versions and passes it through on others, so unwrap defensively: the
 // denominator being quietly NaN is exactly the failure this line exists to
@@ -65,7 +67,7 @@ _vi = ({
 })
 
 // compute and add in ranges for numeric variables
-vi = Object.fromEntries(Object.entries(_vi).map(([k, v]) => [k, {...v, range: log_range(md.map(d => d[k]), v.base)}]))
+vi = Object.fromEntries(Object.entries(_vi).map(([k, v]) => [k, {...v, range: log_range(md_active.map(d => d[k]), v.base)}]))
 
 // info for tag variables
 ti = ({
@@ -95,7 +97,7 @@ log_range = (x, b) => [Math.floor(log(d3.min(x), b)), Math.ceil(log(d3.max(x), b
 
 // interval input for a given numeric variable
 var_interval = (v) => {
-  //return interval(log_range(md.map(d => d[v]), vi[v].base), {
+  //return interval(log_range(md_active.map(d => d[v]), vi[v].base), {
   return interval(vi[v].range, {
     step: 1, label: vi[v].label, format: interval_format(vi[v].base), width: "95%"
   })
@@ -254,7 +256,7 @@ collection_filters = [collection_filter(collection_vals)]
 all_filters = [...range_filters, ...overlap_filters, ...overlap_null_filters, ...collection_filters]
 
 // apply filters to metadata
-ds = all_filters.reduce((mdf, fun) => mdf.filter(fun), md)
+ds = all_filters.reduce((mdf, fun) => mdf.filter(fun), md_active)
 // replace "NA" with null in filtered data
 dsf = ds.map(d => Object.fromEntries(Object.entries(d).map(([key, value]) => [key, value === "NA" ? null : value])))
 ```
@@ -353,11 +355,11 @@ Plot.plot({
 ::: {.table-container}
 ```{ojs result-message}
 html`<i>Filtered to <b>${ds.length.toLocaleString("en")}</b> datasets.${
-  Number.isFinite(n_all) && md.length < n_all
-    ? html` This tool can show ${md.length.toLocaleString("en")} of the <b>${n_all.toLocaleString("en")}</b> tables in the corpus; the ${(n_all - md.length).toLocaleString("en")} it cannot show ${use_qual_filters
+  Number.isFinite(n_all) && md_active.length < n_all
+    ? html` This tool can show ${md_active.length.toLocaleString("en")} of the <b>${n_all.toLocaleString("en")}</b> tables in the corpus; the ${(n_all - md_active.length).toLocaleString("en")} it cannot show ${use_qual_filters
         ? "are missing tags, a bibliography entry, or quantitative descriptors \u2014 turn off qualitative filtering below to include the untagged ones"
         : "are missing a bibliography entry or quantitative descriptors"}.`
-    : html` ${md.length.toLocaleString("en")} datasets are available to filter.`
+    : html` ${md_active.length.toLocaleString("en")} datasets are available to filter.`
 }</i>`
 ```
 
