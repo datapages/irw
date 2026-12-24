@@ -107,6 +107,16 @@ blank <- function(x) {
 # the path is folded. The emitter asserts no two names collapse to one slug.
 slug_of <- function(x) tolower(x)
 
+# Which collections get a page of their own at /collections/<slug>/
+# (ben-domingue/irw#4090). The collections built by a pattern over the recorded
+# construct name (`tagged-subset-only`) do not, until their member lists have
+# been reviewed table by table: the pattern admits tables whose construct name
+# is a study title, and a page would list them. Read by the emitter, which
+# writes the pages, and by collections.qmd, which links to them.
+collection_has_page <- function(coverage) {
+  !is.na(coverage) & nzchar(coverage) & coverage != "tagged-subset-only"
+}
+
 # A small tab-separated list with a header row; '#' starts a comment. Missing
 # file -> empty frame, so a checkout without the file still renders.
 read_landing_list <- function(file, cols) {

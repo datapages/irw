@@ -74,6 +74,7 @@ suppressWarnings(suppressMessages({
   library(redivis); library(jsonlite)
 }))
 source(file.path("landing", "page_rules.R"))   # SHARD_REF, blank(), slug_of(), page_tables()
+source(file.path("landing", "collection_pages.R"))   # emit_collection_pages()
 
 SITE_URL     <- "https://itemresponsewarehouse.org"
 OUT_DIR      <- file.path("_site", "tables")
@@ -1450,8 +1451,10 @@ build_page <- function(x) {
       # decision with the evidence named. It travels with the membership
       # precisely so a reader can weigh it, so it belongs on the page.
       how <- trimws(sub("^rule:.*", "by rule", chr(cl$basis[i])))
-      paste0("<li>", if (nzchar(lab)) paste0(esc(lab), " ") else "",
-             "<code>", esc(cl$collection[i]), "</code>",
+      # Its own page where it has one, else its entry on the collections page.
+      paste0("<li><a href=\"", coll_link(chr(cl$collection[i]), chr(cl$coverage[i])), "\">",
+             if (nzchar(lab)) paste0(esc(lab), " ") else "",
+             "<code>", esc(cl$collection[i]), "</code></a>",
              if (nzchar(how)) paste0(" &mdash; <span class=\"note\">",
                                      esc(how), "</span>") else "", "</li>")
     }, character(1))
@@ -2266,7 +2269,12 @@ main <- function() {
                                      # cov has no responses either; its count is people (N)
                                      n_responses = if (src %in% c("conj", "rank")) mrow$n_rows
                                                    else if (src == "cov") mrow$n_obs else mrow$n_responses,
-                                     license = x$license, issue = x$issue)
+                                     license = x$license, issue = x$issue,
+                                     # for the collection pages (collection_pages.R)
+                                     n_participants = mrow$n_participants, n_items = mrow$n_items,
+                                     description = x$description, reference = x$reference,
+                                     doi_url = doi_url, variables = paste(vars, collapse = "|"),
+                                     lang = tags[["primary language(s)"]] %||% "")
     if (!nzchar(x$rows_url)) too_big <- c(too_big, x$table)
   }
 
@@ -2293,6 +2301,18 @@ main <- function() {
   writeLines(build_index(rows, irw_version), file.path(OUT_DIR, "index.html"))
   urls <- c(urls, paste0(SITE_URL, "/tables/"))
   write_tables_sitemap(unique(urls))
+
+  # Collection pages list their members, and only tables with a hosted page
+  # can be listed, so they are built from the rows just written.
+  hosted <- rows[!vapply(rows, function(r) isTRUE(r$recipe), logical(1))]
+  f <- function(nm) vapply(hosted, function(r) { v <- r[[nm]]; if (is.null(v) || length(v) != 1 || is.na(v)) "" else as.character(v) }, character(1))
+  info <- data.frame(table = f("table"), slug = f("slug"), n_responses = f("n_responses"),
+                     n_participants = f("n_participants"), n_items = f("n_items"),
+                     license = f("license"), description = f("description"),
+                     reference = f("reference"), doi_url = f("doi_url"),
+                     variables = f("variables"), lang = f("lang"), stringsAsFactors = FALSE)
+  info$.k <- tolower(info$table)
+  emit_collection_pages(coll, cmem, info, irw_version)
 
   flagged_n <- sum(tolower(tables) %in% names(issue_of))
   message("[landing] emitted ", length(tables), " pages (", flagged_n,

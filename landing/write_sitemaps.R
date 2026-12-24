@@ -162,7 +162,7 @@ main <- function() {
     urls <- c(urls, locs_in(pages_sm))
   urls <- unique(clean_url(urls))
   # The table pages have their own sitemap, whatever else happened.
-  urls <- urls[!grepl(paste0("^", SITE_URL, "/tables/"), urls)]
+  urls <- urls[!grepl(paste0("^", SITE_URL, "/(tables|collections)/"), urls)]
 
   exists_ <- file.exists(file_of(urls))
   if (any(!exists_))
@@ -201,6 +201,14 @@ main <- function() {
   } else {
     message("[sitemaps] no sitemap-tables.xml (landing pages skipped) -- index lists pages only")
   }
+  # The collection pages (landing/collection_pages.R), written by the same step.
+  colls_sm <- file.path(OUT, "sitemap-collections.xml")
+  n_colls <- 0
+  if (file.exists(colls_sm)) {
+    n_colls <- check_limits(colls_sm)
+    children <- c(children, paste0(SITE_URL, "/sitemap-collections.xml"))
+    child_mod <- c(child_mod, NA_character_)
+  }
   writeLines(c("<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
                "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">",
                vapply(seq_along(children), function(i) paste0(
@@ -210,7 +218,8 @@ main <- function() {
                "</sitemapindex>"), quarto_sm)
   message("[sitemaps] sitemap.xml indexes sitemap-pages.xml (", n_pages, " URLs, ",
           sum(!is.na(lastmod)), " with lastmod)",
-          if (n_tables) paste0(" and sitemap-tables.xml (", n_tables, " URLs)") else "")
+          if (n_tables) paste0(" and sitemap-tables.xml (", n_tables, " URLs)") else "",
+          if (n_colls) paste0(" and sitemap-collections.xml (", n_colls, " URLs)") else "")
 }
 
 main()
