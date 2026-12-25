@@ -5,7 +5,7 @@ description: |
   come from correlations coded one at a time out of meta-analyses. IRW can come
   at the question from two other directions: whole correlation matrices as
   authors published them, and item-by-item matrices computed from raw responses.
-  Both say that a typical correlation is larger than the benchmarks suggest.
+  In both cases, a typical correlation is larger than the benchmarks suggest.
 date: today
 bibliography: typical_correlation_data/references.bib
 format:
@@ -183,7 +183,7 @@ fw <- cov_meta |>
   mutate(fw = split_tags(framework)) |>
   unnest(fw, keep_empty = TRUE) |>
   mutate(grp = case_when(
-    fw %in% c("TPB", "TAM", "UTAUT", "RAA", "HAPA", "HBM", "SCCT") ~ "behaviour or technology-acceptance model",
+    fw %in% c("TPB", "TAM", "UTAUT", "RAA", "HAPA", "HBM", "SCCT") ~ "behavior or technology-acceptance model",
     fw == "status_attainment" ~ "status attainment",
     TRUE ~ "no framework tag")) |>
   distinct(table, grp) |>
@@ -192,7 +192,7 @@ fw_sum <- fw |> group_by(grp) |>
   summarise(tables = n(), median = median(med_abs), q25 = quantile(med_abs, .25),
             q75 = quantile(med_abs, .75), .groups = "drop") |>
   arrange(desc(median))
-fwb <- fw_sum |> filter(grp == "behaviour or technology-acceptance model")
+fwb <- fw_sum |> filter(grp == "behavior or technology-acceptance model")
 fwn <- fw_sum |> filter(grp == "no framework tag")
 
 # ---- core, by construct type and keying ----
@@ -238,7 +238,7 @@ ecdf_side <- function(cells, tags, side, min_units = 5) {
     w <- if (side == "published matrices") cc$w_table else src_weights(cc)
     k <- if (side == "published matrices") n_distinct(cc$table) else n_distinct(cc$source)
     if (k < min_units) return(NULL)
-    tibble(side = side, tag = tag, x = grid, F = ecdf_w(abs(cc$r), w), k = k)
+    tibble(side = side, tag = tag, x = grid, F = ecdf_w(abs(cc$r), w), k = k, n = nrow(cc))
   }
   out <- list(one(cells, "All construct types"))
   for (t in sort(unique(tags$tag)))
@@ -259,7 +259,14 @@ This vignette (the analysis design, the compute scripts and the writing below) w
 
 ## Where does your correlation fall?
 
-Pick a correlation and, if you like, a construct type. The widget reports where that value sits among the correlations in published matrices and among the correlations between items in core tables. Each published table counts once and each core source counts once, however many tables it was split into. The core side uses Pearson correlations, probably the same estimator as most published matrices.
+We compare your correlation with two kinds of correlation, and the difference between them matters for how you read the answer.
+
+- **Correlations in published matrices** are mostly *between scales*. Consider a study that gives people an anxiety questionnaire and a depression questionnaire, computes a total score on each, and reports how the two totals correlate. Each score averages over many items and is thus fairly reliable, but the two scores usually measure different things.
+- **Correlations between items** are *within one instrument*. Consider two questions from that same anxiety questionnaire, say "I feel tense" and "I worry a lot." We compute how the responses to the two questions correlate directly from the raw data in an IRW core table. Both questions are meant to measure the same thing, but a single response is a noisy measure of it.
+
+Which comparison is the right one? If your correlation is between two scale scores, use the published matrices. If it is between two items on one instrument, use the items. An |r| of .30 may be unremarkable in both settings, but it describes quite different relationships; we return to this point in [Items versus scales](#items-versus-scales).
+
+Pick a correlation and, if you like, a construct type.
 
 ```{ojs}
 //| echo: false
@@ -275,8 +282,10 @@ tc_at = side => {
 tc_line = side => {
   const d = tc_at(side);
   if (!d) return `Too few ${side === "published matrices" ? "published tables" : "core sources"} are tagged *${tc_tag}* to say (fewer than five).`;
-  const what = side === "published matrices" ? "correlations in published matrices" : "correlations between items in core tables";
-  return `It is larger than **${Math.round(100 * d.F)}%** of the ${what} (${d.k.toLocaleString("en-US")} ${side === "published matrices" ? "tables" : "sources"}).`;
+  const pub = side === "published matrices";
+  const what = pub ? "correlations in published matrices, which are mostly between scales" : "correlations between items on one instrument";
+  const N = v => v.toLocaleString("en-US");
+  return `It is larger than **${Math.round(100 * d.F)}%** of the ${what} (${N(d.n)} correlations from ${N(d.k)} ${pub ? "published tables" : "core sources"}).`;
 }
 tc_gs = tc_r >= 0.30 ? "relatively large" : tc_r >= 0.20 ? "typical" : tc_r >= 0.10 ? "small" : "smaller than small"
 md`An |r| of **${tc_fmt(tc_r)}**:
@@ -303,11 +312,11 @@ Plot.plot({
 })
 ```
 
-The dashed lines are Gignac and Szodorai's guidelines (.10, .20, .30). With all construct types selected, the two curves nearly coincide; they separate for most single construct types.
+The dashed lines are Gignac and Szodorai's guidelines (.10, .20, .30). Each published table and each core source counts equally, however many correlations it contributes, so the percentages are not simple shares of the counts shown. Item correlations are Pearson, which is probably what most published matrices report, and use at most `r .c$max_items` items per table. With all construct types selected, the two curves nearly coincide; they separate for most single construct types.
 
 ## The short answer
 
-A typical correlation in IRW is about **`r f2(q_pub_tab[2])`**, nearly double the .19 usually quoted as "typical" for individual-differences research. We get that number twice, from two different kinds of evidence. Between the scales that authors print in published matrices, the median |r| is **`r f2(q_pub_tab[2])`**. Between items on the same instrument, computed from raw responses, it is **`r f2(q_core_src_pear[2])`**. The other quartiles agree closely too:
+A typical correlation in IRW is about `r f2(q_pub_tab[2])`, nearly double the .19 usually quoted as "typical" for individual-differences research. We arrive at that value from two quite different kinds of evidence. Between the scales that authors print in published matrices, the median |r| is `r f2(q_pub_tab[2])`; between items on the same instrument, computed from raw responses, it is `r f2(q_core_src_pear[2])`. The other quartiles are also fairly close:
 
 ```{r}
 #| label: tbl-headline
@@ -322,22 +331,22 @@ tibble(
   kable(col.names = c("Correlations between", "25th", "50th", "75th"), align = "lrrr")
 ```
 
-The match between scales and items is not because the two are the same kind of relationship. Items on one instrument share a construct but are individually noisy; published scales are much more reliable but usually measure different things. In a typical source, these two forces roughly cancel.
+This is not to say that scales and items are related in the same way. Items on one instrument share a construct but are individually noisy; published scales are much more reliable but usually measure different things. In a typical source, the noise in the items and the distance between the scales roughly cancel.
 
-Two choices matter for the item figure. The first is what counts as one unit. We count each source once, because many sources are split into one core table per subscale. Counting each table once instead raises the item median to `r f2(q_core_pear[2])`. The second is the estimator. We use Pearson, to match what most published matrices probably report. Polychoric and tetrachoric correlations, which estimate the correlation between the latent variables behind the items, give `r f2(q_core_src_tab[2])`.
+Two choices matter for the item median. First, we count each source once, given that many sources are split into one core table per subscale; counting each table once instead raises the item median to `r f2(q_core_pear[2])`. Second, we use Pearson correlations, to match what most published matrices probably report. Polychoric and tetrachoric correlations—which estimate, roughly, how the latent variables behind the items are correlated—have a median of `r f2(q_core_src_tab[2])`.
 
 ## Where the benchmarks come from
 
 The benchmarks most often cited are those of @gignac2016. From 708 correlations drawn out of meta-analyses, the 25th, 50th and 75th percentiles were .11, .19 and .29, and they suggested reading .10, .20 and .30 as small, typical and relatively large. @bosco2015 did the same for applied psychology using 147,328 coded correlations from metaBUS and found a median |r| of .16.
 
-It helps to be clear about what Gignac and Szodorai's correlations are between. Each is a meta-analytic estimate of the relationship between two constructs (IQ and grit, say), pooled across studies. Items on one instrument are written to measure a single construct, so two of them should correlate more strongly than two distinct constructs do, even though each item is far noisier than a scale score. Published matrices sit in between: authors print the variables they modelled, and these often include subscales of one instrument or closely related measures. So one might expect the ordering between-construct benchmarks < published matrices < items. The first step holds. The second, as we will see, does not hold for a typical source.
+What are Gignac and Szodorai's correlations between? Each is a meta-analytic estimate of the relationship between two constructs (IQ and grit, say), pooled across studies. Items on one instrument are written to measure a single construct, so two of them should correlate more strongly than two distinct constructs do, even though each item is far noisier than a scale score. Published matrices sit in between: authors print the variables they modeled, and these often include subscales of one instrument or closely related measures. So one might expect the ordering between-construct benchmarks < published matrices < items. Published matrices do sit above the benchmarks. Items, however, do not sit above published matrices in a typical source.
 
-Domain matters as well. @botes2025 synthesised 23 meta-analyses of individual differences in second-language learning (1,719 effect sizes) and found quartiles of .20, .35 and .50, with correlations differing by the type of individual difference (cognitive, conative, affective or personality). A benchmark for correlations between constructs depends on which constructs.
+Domain matters as well. @botes2025 synthesized 23 meta-analyses of individual differences in second-language learning (1,719 effect sizes) and found quartiles of .20, .35 and .50, with correlations differing by the type of individual difference (cognitive, conative, affective or personality). Put differently, a benchmark for correlations between constructs hinges on which constructs are being correlated.
 
 All of these are built from correlations that someone coded one at a time. IRW holds two other kinds of evidence:
 
 - **Published matrices** (`irw_cov`). These are whole correlation and covariance matrices as authors printed them. Most are correlations *between scales*, chosen because the authors had a model they wanted to fit.
-- **Core response data.** Any core table can be turned into an item-by-item correlation matrix with `irw_fetch(<table>, source = "cov")`. These are correlations *between items within one instrument*, computed the same way for every table. Nobody chose which cells to print.
+- **Core response data.** Any core table can be turned into an item-by-item correlation matrix with `irw_fetch(<table>, source = "cov")`. These are correlations *between items within one instrument*, computed the same way for every table. No one chose which cells to print.
 
 These answer somewhat different questions, and we think the comparison is as informative as either number on its own.
 
@@ -345,7 +354,7 @@ These answer somewhat different questions, and we think the comparison is as inf
 
 Some published tables share a sample, so we keep one table from each such group; this drops `r n_dropped_tables` tables, using the `overlaps` record field. That leaves `r n_pub_tables` tables, `r num(n_pub_matrices)` matrices and `r num(n_pub_cells)` off-diagonal cells. Covariances are converted to correlations. Each table counts once: its cells share a single unit of weight. This keeps the large meta-analytic tables, some of which hold dozens of matrices, from swamping everything else. Almost every published table comes from its own paper, so counting tables here is effectively the same as counting sources.
 
-With that weighting, the 25th, 50th and 75th percentiles of |r| are **`r f2(q_pub_tab[1])`, `r f2(q_pub_tab[2])` and `r f2(q_pub_tab[3])`**. Each is well above the corresponding Gignac and Szodorai percentile (.11, .19, .29), and the median and 75th percentile are nearly double. That is the direction the ordering above predicts. The published quartiles are close to the second-language benchmarks reported by @botes2025: .20, .35 and .50.
+With that weighting, the 25th, 50th and 75th percentiles of |r| are `r f2(q_pub_tab[1])`, `r f2(q_pub_tab[2])` and `r f2(q_pub_tab[3])`. Each is well above the corresponding Gignac and Szodorai percentile (.11, .19, .29), and the median and 75th percentile are nearly double. That is the direction the ordering above predicts. The published quartiles are close to the second-language benchmarks reported by @botes2025: .20, .35 and .50.
 
 ```{r}
 #| label: fig-pub-dist
@@ -357,7 +366,7 @@ ggplot(pub_table, aes(med_abs)) +
   labs(x = "median |r| within the table", y = "tables")
 ```
 
-Does the weighting drive this? Not especially:
+Is this driven by the weighting? Not especially:
 
 ```{r}
 #| label: tbl-pub-weights
@@ -391,7 +400,7 @@ ggplot(tp, aes(med_abs, tag)) +
   labs(x = "median |r| within the table", y = NULL)
 ```
 
-Among tags with at least 10 tables, **`r hi$tag`** matrices run hottest (median `r f2(hi$m)`) and **`r lo$tag`** matrices coolest (median `r f2(lo$m)`). We had expected that matrices fitted to attitude and behaviour models (TPB, UTAUT, TAM) would run hotter than personality or attainment ones. Construct type is too coarse to test that. The `framework` tag is the better test, but so far it is set on only a few tables:
+Among tags with at least 10 tables, `r hi$tag` matrices have the largest correlations (median `r f2(hi$m)`) and `r lo$tag` matrices the smallest (median `r f2(lo$m)`). We had expected that matrices fitted to attitude and behavior models (TPB, UTAUT, TAM) would have larger correlations than personality or attainment ones. Construct type is too coarse to test that. The `framework` tag is the better test, but so far it is set on only a few tables:
 
 ```{r}
 #| label: tbl-framework
@@ -399,7 +408,7 @@ fw_sum |> mutate(across(median:q75, f2)) |>
   kable(col.names = c("Framework", "Tables", "Median of table medians", "25th", "75th"), align = "lrrrr")
 ```
 
-The `r fwb$tables` tables fitted to a behaviour or technology-acceptance model (TPB, TAM, UTAUT, RAA, HAPA, HBM, SCCT) have a median |r| of `r f2(fwb$median)`, against `r f2(fwn$median)` for untagged tables. That is in the predicted direction, but `r fwb$tables` tables is too few to lean on.
+The `r fwb$tables` tables fitted to a behavior or technology-acceptance model (TPB, TAM, UTAUT, RAA, HAPA, HBM, SCCT) have a median |r| of `r f2(fwb$median)`, against `r f2(fwn$median)` for untagged tables. The difference is in the direction we expected, but `r fwb$tables` tables are too few to support a conclusion.
 
 ## Item-level matrices from core
 
@@ -412,9 +421,9 @@ Pearson is also computed on the raw codes for every table.
 
 The two estimators answer different questions. Polychoric and tetrachoric correlations estimate how the latent variables behind the items correlate. Pearson describes the observed codes. Most published matrices are probably Pearson correlations between observed scale scores, but that is an assumption: the estimator is recorded as unknown for `r num(n_mt_unknown)` of the `r num(n_mt)` published matrices, and IRW does not yet record whether a matrix correlates mean scores, factor scores or latent factors (see the caveats). So when the two sides are compared we use Pearson on both (thanks to Lijin Zhang for pressing this point in review), and within core we report both.
 
-Response direction is not harmonised across core items. A reverse-keyed item stored raw correlates negatively with the rest of its scale, and that sign means nothing substantively, so the headline uses |r|.
+Response direction is not harmonized across core items. A reverse-keyed item stored raw correlates negatively with the rest of its scale, and that sign means nothing substantively, so the headline uses |r|.
 
-There is also the question of what to count. Many sources contribute several core tables, often one per subscale. We count each source once (`r num(n_sources)` sources, grouped by paper DOI, else data DOI, else bibliography entry), with its weight shared equally among its tables. The published side is already close to one table per source, so this puts the two sides on the same footing. The 25th, 50th and 75th percentiles of inter-item Pearson |r| are then **`r f2(q_core_src_pear[1])`, `r f2(q_core_src_pear[2])` and `r f2(q_core_src_pear[3])`**. With polychoric and tetrachoric correlations they are `r f2(q_core_src_tab[1])`, `r f2(q_core_src_tab[2])` and `r f2(q_core_src_tab[3])`, so the choice of estimator alone moves the median by `r f2(q_core_src_tab[2] - q_core_src_pear[2])`.
+What should count as one unit? Many sources contribute several core tables, often one per subscale. We count each source once (`r num(n_sources)` sources, grouped by paper DOI, else data DOI, else bibliography entry), with its weight shared equally among its tables. The published side is already close to one table per source, so this puts the two sides on the same footing. The 25th, 50th and 75th percentiles of inter-item Pearson |r| are then `r f2(q_core_src_pear[1])`, `r f2(q_core_src_pear[2])` and `r f2(q_core_src_pear[3])`. With polychoric and tetrachoric correlations they are `r f2(q_core_src_tab[1])`, `r f2(q_core_src_tab[2])` and `r f2(q_core_src_tab[3])`, so the choice of estimator alone moves the median by `r f2(q_core_src_tab[2] - q_core_src_pear[2])`.
 
 Counting each table once instead raises the Pearson median by `r f2(q_core_pear[2] - q_core_src_pear[2])`:
 
@@ -428,7 +437,7 @@ tibble(
   kable(col.names = c("Weighting", "Pearson |r| (25th / 50th / 75th)", "Polychoric/tetrachoric |r| (25th / 50th / 75th)"), align = "lrr")
 ```
 
-The reason is what a core table is. When a source has a single table, that table is usually a whole instrument. When a source is split into many tables, each is usually a subscale:
+Why is this? When a source has a single table, that table is usually a whole instrument. When a source is split into many tables, each is usually a subscale:
 
 ```{r}
 #| label: tbl-core-split
@@ -440,7 +449,7 @@ src_tab |>
         align = "lrrrr")
 ```
 
-Short subscales are written to measure one narrow thing, so their items correlate strongly; whole instruments often span several dimensions, so theirs correlate less. Counting each table once gives the subscale-level tables most of the weight. Neither weighting is wrong: per source describes the studies the data came from, and per table describes the item sets that IRW holds. If your question is about items within a single narrow subscale, the per-table figures are the better guide.
+Short subscales are written to measure one narrow thing, so their items correlate strongly; whole instruments often span several dimensions, so theirs correlate less. Counting each table once gives the subscale-level tables most of the weight. Neither weighting is wrong. Rather, they describe different things: per source describes the studies the data came from, and per table describes the item sets that IRW holds. If your question is about items within a single narrow subscale, the per-table figures are the better guide.
 
 The keying check and the by-subject breakdown below stay within core and use the polychoric and tetrachoric estimates, again counting each source once.
 
@@ -478,7 +487,7 @@ tag_core |>
         align = "lrr")
 ```
 
-Among construct types with at least 10 tables, **`r km$tag[1]`** tables are flagged most often (`r km$flagged[1]` of `r km$k[1]`) and **`r km$tag[nrow(km)]`** tables least often (`r km$flagged[nrow(km)]` of `r km$k[nrow(km)]`). Going in, we expected the subset to tilt towards binary achievement tests. It does not: cognitive/educational tables are a small share of both groups. The shift is instead away from personality scales and towards opinion/attitude scales.
+Among construct types with at least 10 tables, `r km$tag[1]` tables are flagged most often (`r km$flagged[1]` of `r km$k[1]`) and `r km$tag[nrow(km)]` tables least often (`r km$flagged[nrow(km)]` of `r km$k[nrow(km)]`). We expected the subset to tilt toward binary achievement tests. This is not what we observe: cognitive/educational tables are a small share of both groups. The shift is instead away from personality scales and toward opinion/attitude scales.
 
 ### By subject
 
@@ -515,11 +524,11 @@ ggplot(both, aes(med_abs, colour = side, fill = side)) +
   theme(legend.position = "top")
 ```
 
-With Pearson on both sides and each source counted once, item pairs and scale pairs have the same typical correlation: medians of `r f2(q_core_src_pear[2])` and `r f2(q_pub_tab[2])`. That is less of a coincidence than it looks, because two forces pull in opposite directions. Items within one instrument are written to measure the same thing, while two scales in a published matrix usually measure different things; that should make items correlate more. But a single item is a noisy measure, and averaging items into a scale score raises reliability, which raises the observed correlation between two scales.
+With Pearson on both sides and each source counted once, item pairs and scale pairs have the same typical correlation: medians of `r f2(q_core_src_pear[2])` and `r f2(q_pub_tab[2])`. Why would they match? Two forces pull in opposite directions. Items within one instrument are written to measure the same thing while two scales in a published matrix usually measure different things; given that difference, items should correlate more strongly. But a single item is a noisy measure, and averaging items into a scale score raises reliability and, thus, the observed correlation between two scales.
 
-A simple case shows how these balance. Take a `r k_toy`-item scale whose items all measure one construct and correlate at the core median, `r f2(rbar)`. By the Spearman-Brown formula its reliability is `r k_toy` × `r f2(rbar)` / (1 + `r k_toy - 1` × `r f2(rbar)`) = `r f2(rel_toy)`. Two such scales that correlate at the published median, `r f2(q_pub_tab[2])`, would have true scores correlating at about `r f2(q_pub_tab[2])` / `r f2(rel_toy)` = `r f2(true_r)`. For the items, by contrast, the true scores correlate perfectly by construction, and noise alone brings the observed correlation down to `r f2(rbar)`. So the same observed value can describe a moderate relationship between two well-measured constructs or a perfect one between two poorly measured indicators. An |r| of `r f2(rbar)` means something different in the two settings, even though it is typical in both. The toy example is rough: real instruments are rarely unidimensional, real scales vary in length and reliability, and published matrices mix within- and between-construct pairs.
+A simple case will help to illustrate the point. Consider a `r k_toy`-item scale whose items all measure one construct and correlate at the core median, `r f2(rbar)`. By the Spearman-Brown formula, its reliability is `r k_toy` × `r f2(rbar)` / (1 + `r k_toy - 1` × `r f2(rbar)`) = `r f2(rel_toy)`. If two such scales correlate at the published median, `r f2(q_pub_tab[2])`, their true scores correlate at about `r f2(q_pub_tab[2])` / `r f2(rel_toy)` = `r f2(true_r)`. For the items, by contrast, the true scores correlate perfectly by design, and noise alone brings the observed correlation down to `r f2(rbar)`. Put differently, the same observed correlation can describe a moderate relationship between two well-measured constructs or a perfect relationship between two poorly measured indicators. We would not consider the toy example a plausible model for real data: real instruments are rarely unidimensional, real scales vary in length and reliability, and published matrices mix within- and between-construct pairs.
 
-The match also depends on the choices described above. Counting each core table once puts the item median at `r f2(q_core_pear[2])`, above the published one. And Pearson correlations between items with few response categories are pulled down by the coarse coding, while scale scores are close to continuous, so the comparison slightly understates how strongly items are related.
+The match also hinges on the two choices described above. Counting each core table once puts the item median at `r f2(q_core_pear[2])`, above the published median. Pearson correlations between items with few response categories are also pulled down by the coarse coding, whereas scale scores are close to continuous; the comparison thus somewhat understates how strongly items are related.
 
 ### One instrument on both sides: the Rosenberg Self-Esteem Scale
 
@@ -528,11 +537,11 @@ So far the two sides differ in both what is correlated and who was sampled. What
 - **Published:** the median item-pair r across the `r n_distinct(pm$group)` matrices is `r f2(m_pub_all)`. Leaving out the `r length(ov_groups)` matrices whose `overlaps` field says they share data with `rosenberg_selfesteem`, it is `r f2(m_pub_ind)`. The published matrices are recoded so that all items point the same way: only `r pct(mean(pm$value < 0))` of cells are negative.
 - **Core:** `r pct(mean(mt$core$value < 0))` of item pairs are negative, which reflects the scale's five reverse-keyed items stored raw. The median |r| is `r f2(m_core_pear)` with Pearson and `r f2(m_core_poly)` with polychoric correlations.
 
-Even with the instrument held fixed, and comparing Pearson with Pearson (`r f2(m_core_pear)` against `r f2(m_pub_ind)`), the core sample correlates more strongly than the published samples. Here the estimator plays no part: the difference is between samples. Some of the meta-analysis's matrices were reconstructed from published loadings, which the table's notes record.
+Even with the instrument held fixed, and comparing Pearson with Pearson (`r f2(m_core_pear)` against `r f2(m_pub_ind)`), the core sample correlates more strongly than the published samples. Given that the estimator is the same, the difference must lie elsewhere, most likely in the samples. Some of the meta-analysis's matrices were reconstructed from published loadings, which the table's notes record.
 
 ## A reliability ceiling check
 
-Two scales with reliabilities $\rho_i$ and $\rho_j$ can correlate at most $\sqrt{\rho_i \rho_j}$, which is the observed correlation when their true scores correlate perfectly. `r n_rel_tab` published tables report reliabilities (`rel` rows), covering `r num(nrow(rel))` scale pairs. Of these, **`r nrow(ex)` (`r sprintf("%.1f%%", 100 * nrow(ex) / nrow(rel))`) exceed the ceiling**, spread over `r nrow(ex_tab)` tables. The median overshoot is `r f2(median(abs(ex$r) - ex$ceiling))`.
+Two scales with reliabilities $\rho_i$ and $\rho_j$ can correlate at most $\sqrt{\rho_i \rho_j}$, which is the observed correlation when their true scores correlate perfectly. `r n_rel_tab` published tables report reliabilities (`rel` rows), covering `r num(nrow(rel))` scale pairs. Of these, `r nrow(ex)` (`r sprintf("%.1f%%", 100 * nrow(ex) / nrow(rel))`) exceed the ceiling, spread over `r nrow(ex_tab)` tables. The median overshoot is `r f2(median(abs(ex$r) - ex$ceiling))`.
 
 ```{r}
 #| label: tbl-rel
@@ -544,13 +553,13 @@ ex |>
   kable(col.names = c("Table", "Pairs above the ceiling", "Largest overshoot"))
 ```
 
-A pair above the ceiling is not necessarily an error. Coefficient alpha understates reliability when items are not tau-equivalent, the reliabilities may come from a different sample than the correlations, and correlations between latent variables are not bounded this way. Mostly, the check flags tables that merit a second look at the source.
+A pair above the ceiling is not necessarily an error. Coefficient alpha understates reliability when items are not tau-equivalent, the reliabilities may come from a different sample than the correlations, and correlations between latent variables are not bounded this way. Rather, the check identifies tables that merit a second look at the source.
 
 ## Caveats
 
-- **Published matrices are curated.** Authors print the variables they modelled, and IRW's holdings lean on CC BY articles and open deposits. The published side answers "typical in openly licensed published matrices", not "typical in psychology".
+- **Published matrices are curated.** Authors print the variables they modeled, and IRW's holdings lean on CC BY articles and open deposits. The published side answers "typical in openly licensed published matrices", not "typical in psychology".
 - **Core has its own selection.** It holds whatever data people chose to share, and the core pass excludes longitudinal, sparse (density below .5) and very large tables.
-- **|r| is biased upward near zero.** Taking absolute values folds noise around zero into positive values, which inflates small correlations. This matters little for inter-item pairs, which mostly sit well above zero, but it is why both sides are summarised with |r| for the comparison.
+- **|r| is biased upward near zero.** Taking absolute values folds noise around zero into positive values, which inflates small correlations. This matters little for inter-item pairs, which mostly sit well above zero, but it is why both sides are summarized with |r| for the comparison.
 - **The estimators differ.** Published matrices are probably mostly Pearson on scale scores, so the comparisons between the two sides use Pearson on core items too. Even then, Pearson on coarse item codes is attenuated in a way that Pearson on scale scores largely is not. Polychoric and tetrachoric correlations remove that attenuation but describe latent variables rather than observed scores, and run higher (see the figures above).
 - **Published correlations are not all of observed scores.** A correlation between two constructs can come from mean or sum scores, from factor scores, or from latent factors in a CFA or EFA/ESEM model, and on the same data these can differ a great deal. @shao2022 report .69 for mean scores, .82 for CFA and .51 for ESEM for one pair of factors. A CFA correlation is close to a correlation corrected for unreliability (compare the toy example above), so matrices of CFA correlations will tend to run higher than matrices of scale scores, while ESEM correlations can run lower. `irw_cov` does not yet record which kind each matrix holds, so the published distribution mixes them. The benchmarks on this page are best read as benchmarks for correlations between observed scores.
 - **Within- and between-construct pairs are mixed** on the published side. Separating them needs construct labels on variables, which IRW does not have yet.
@@ -558,7 +567,7 @@ A pair above the ceiling is not necessarily an error. Coefficient alpha understa
 ## What could come next
 
 - Breakdowns of the core side by sample tags as well as construct type.
-- Fuller `framework` tagging on the published side, so the behaviour-model comparison rests on more than a handful of tables.
+- Fuller `framework` tagging on the published side, so the behavior-model comparison rests on more than a handful of tables.
 - More instruments matched across the two sides, beyond the Rosenberg scale.
 - Recording in `irw_cov` whether each matrix correlates observed scores, factor scores or latent factors, and comparing the kinds where a paper reports more than one.
 - On the core side, where an instrument's subscales are stored as separate tables with the same respondents, computing the correlations between subscales three ways (mean scores, CFA and ESEM) from the item data.
