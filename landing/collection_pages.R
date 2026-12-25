@@ -127,6 +127,47 @@ coll_coverage <- function(coverage, definition, slug) {
               "list is complete for what the IRW holds.")
 }
 
+# Hand-written text for a collection, landing/collection_text/<slug>.yml
+# (ben-domingue/irw#4150; the keys are described in that folder's README).
+# NULL when the collection has no file. A malformed file stops the build.
+COLL_TEXT_KEYS <- c("about", "before_you_pool", "ideas", "papers", "vignettes")
+read_collection_text <- function(slug, dir = file.path("landing", "collection_text")) {
+  path <- file.path(dir, paste0(slug, ".yml"))
+  if (!file.exists(path)) return(NULL)
+  x <- yaml::read_yaml(path)
+  bad <- setdiff(names(x), COLL_TEXT_KEYS)
+  if (length(bad)) stop("[landing] ", path, ": unknown key(s): ", paste(bad, collapse = ", "))
+  for (p in x$papers) if (is.null(p$ref) || !grepl("^10\\.[0-9]+/", chr(p$doi)))
+    stop("[landing] ", path, ": every paper needs a ref and a doi")
+  for (v in x$vignettes) if (is.null(v$title) ||
+      !file.exists(file.path("vignettes", paste0(chr(v$page), ".qmd"))))
+    stop("[landing] ", path, ": no such vignette: ", chr(v$page))
+  x
+}
+
+coll_text_list <- function(heading, x) if (!length(x)) "" else paste0(
+  "<h2>", heading, "</h2>\n<ul>\n",
+  paste0("<li>", vapply(x, coll_code, character(1)), "</li>", collapse = "\n"), "\n</ul>\n")
+
+# The text in the two places it appears: `top` under the definition, `end`
+# after the source studies.
+coll_text_html <- function(x) {
+  if (is.null(x)) return(list(top = "", end = ""))
+  link <- function(url, label) paste0("<a href=\"", esc(url), "\">", esc(label), "</a>")
+  papers <- if (length(x$papers)) paste0("<h2>Background papers</h2>\n<ul class=\"refs\">\n",
+    paste0(vapply(x$papers, function(p) paste0("<li>", esc(p$ref), " ",
+      link(paste0("https://doi.org/", p$doi), paste0("doi:", p$doi)), "</li>"),
+      character(1)), collapse = "\n"), "\n</ul>\n") else ""
+  vig <- if (length(x$vignettes)) paste0("<h2>Related vignettes</h2>\n<ul>\n",
+    paste0(vapply(x$vignettes, function(v) paste0("<li>",
+      link(paste0(SITE_URL, "/vignettes/", v$page, ".html"), v$title), "</li>"),
+      character(1)), collapse = "\n"), "\n</ul>\n") else ""
+  list(top = paste0(if (length(x$about)) paste0("<p>", vapply(x$about, coll_code, character(1)),
+                      "</p>\n", collapse = "") else "",
+                    coll_text_list("Before you pool these tables", x$before_you_pool)),
+       end = paste0(coll_text_list("Research ideas", x$ideas), papers, vig))
+}
+
 coll_pills <- function(counts, labels = names(counts)) paste0(vapply(seq_along(counts), function(i)
   paste0("<span class=\"pill\">", esc(labels[i]), " &times; ", counts[[i]], "</span>"),
   character(1)), collapse = "")
@@ -138,6 +179,7 @@ coll_pills <- function(counts, labels = names(counts)) paste0(vapply(seq_along(c
 # n_tables.
 build_collection_page <- function(r, m, related, irw_version) {
   slug <- chr(r$collection); label <- chr(r$label)
+  txt <- coll_text_html(read_collection_text(slug))
   n <- nrow(m)
   curated <- identical(chr(r$coverage), "curated-only")
   exact <- curated && identical(chr(r$kind), "instrument")
@@ -306,8 +348,9 @@ build_collection_page <- function(r, m, related, irw_version) {
 "<p class=\"sub\">", num_fmt(n), " open ", if (n == 1) "dataset" else "datasets", " &middot; ",
 tot_short, " responses &middot; collection <code>", esc(slug), "</code></p>\n",
 "<p class=\"lead\">", coll_code(def), "</p>\n",
+txt$top,
 "<table class=\"kv\">\n", paste0(rows, collapse = ""), "</table>\n",
-snippet, tbl, studies, rel, COLL_JS,
+snippet, tbl, studies, txt$end, rel, COLL_JS,
 "<footer>Item Response Warehouse, IRW v", esc(irw_version), ".</footer>\n",
 "</body>\n</html>\n")
 }
