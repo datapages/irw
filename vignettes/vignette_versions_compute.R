@@ -159,6 +159,8 @@ CACHES <- list(
   "lsirm_interaction_maps" = c("lsirmdata/lsirm_interaction_maps_results_full.rds",
                                "lsirmdata/lsirm_interaction_maps_results_scout.rds"),
   "nominal_imv"            = "nominal_imv_data/nominal_imv_results.rds",
+  "poly_ladder"            = "poly_ladder_data/poly_ladder_results.rds",
+  "rankings_shared"        = "rankings_shared_data/rankings_shared_results.rds",
   "network_psych"          = c("network_psych_data/network_psych_results.rds",
                                "network_psych_data/network_psych_prior_sensitivity_results.rds",
                                "network_psych_data/network_psych_sbm_results.rds"),
@@ -198,6 +200,14 @@ OVERRIDES <- list(
   # different versions (v248 vs v264), so this is left on the git date -- an
   # upper bound -- rather than trusting unsourced prose. UNRESOLVED: if the run
   # really was 2026-05-28, set this to that date and fix the version.
+  #
+  # rankings_shared was refitted in December 2026 on tables staged from the
+  # 2026-11-02 release, so the data date is the one that resolves its version.
+  "rankings_shared" = "2026-11-02",
+  # poly_ladder's tables were fetched once, on 2026-12-17 and 12-18, and every
+  # later pass (through 12-21, the cache's date_run) refit those saved copies,
+  # so the first fetch day is the one that resolves its version.
+  "poly_ladder" = "2026-12-17"
 )
 
 date_run_of <- function(rel_paths) {

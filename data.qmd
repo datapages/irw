@@ -42,7 +42,9 @@ import {yamultiselect} from '@saneef/yet-another-multi-select'
 
 md_tagged = transpose(datasets_tagged)
 md_notags = transpose(datasets_all)
-md = use_qual_filters ? md_tagged : md_notags
+// Not `md`: that is the OJS standard library's Markdown tag, which Quarto itself
+// calls on this page, and a cell of that name replaces it.
+md_active = use_qual_filters ? md_tagged : md_notags
 // ojs_define() wraps a scalar from R in a length-1 array on some Quarto
 // versions and passes it through on others, so unwrap defensively: the
 // denominator being quietly NaN is exactly the failure this line exists to
@@ -65,7 +67,7 @@ _vi = ({
 })
 
 // compute and add in ranges for numeric variables
-vi = Object.fromEntries(Object.entries(_vi).map(([k, v]) => [k, {...v, range: log_range(md.map(d => d[k]), v.base)}]))
+vi = Object.fromEntries(Object.entries(_vi).map(([k, v]) => [k, {...v, range: log_range(md_active.map(d => d[k]), v.base)}]))
 
 // info for tag variables
 ti = ({
@@ -95,7 +97,7 @@ log_range = (x, b) => [Math.floor(log(d3.min(x), b)), Math.ceil(log(d3.max(x), b
 
 // interval input for a given numeric variable
 var_interval = (v) => {
-  //return interval(log_range(md.map(d => d[v]), vi[v].base), {
+  //return interval(log_range(md_active.map(d => d[v]), vi[v].base), {
   return interval(vi[v].range, {
     step: 1, label: vi[v].label, format: interval_format(vi[v].base), width: "95%"
   })
@@ -172,6 +174,23 @@ viewof prefix = yamultiselect(vars.prefix, { label: "Variable prefix" })
 // Lives in this panel, not the qualitative one, because the design collections
 // come from metadata and so apply even when qualitative filtering is off.
 viewof collection_sel = yamultiselect(collection_opts, { label: "Collection" })
+```
+
+```{ojs collection-note}
+// How each chosen collection was put together, so a short or empty result is not
+// read as "no such tables exist". Wording follows `coverage` in the registry.
+{
+  const info = new Map(transpose(collection_info).map(d => [d.collection, d]));
+  const how = (d) =>
+    d.coverage === "tagged-subset-only"
+      ? `matched by a pattern over construct names${d.reviewed ? `, then reviewed table by table in ${d.reviewed}` : ""}. The pattern reads only ${d.n_searched ? `the ${d.n_searched} of ${d.n_total} tables` : "tables"} with a construct name, so some matching tables may be missing.`
+    : d.coverage === "curated-only"
+      ? `a hand-picked list${d.revised ? `, last revised ${d.revised}` : ""}. Tables added since then may not have been checked.`
+      : "found from the columns each table has, so every documented table was checked.";
+  const chosen = collection_vals.map(c => info.get(c)).filter(d => d);
+  return chosen.length ? html`<div class="pullout">${chosen.map(d =>
+    html`<p><a href="${d.href}">${d.label}</a>: ${how(d)}</p>`)}</div>` : html`<span></span>`;
+}
 ```
 
 :::
@@ -254,7 +273,7 @@ collection_filters = [collection_filter(collection_vals)]
 all_filters = [...range_filters, ...overlap_filters, ...overlap_null_filters, ...collection_filters]
 
 // apply filters to metadata
-ds = all_filters.reduce((mdf, fun) => mdf.filter(fun), md)
+ds = all_filters.reduce((mdf, fun) => mdf.filter(fun), md_active)
 // replace "NA" with null in filtered data
 dsf = ds.map(d => Object.fromEntries(Object.entries(d).map(([key, value]) => [key, value === "NA" ? null : value])))
 ```
@@ -353,12 +372,58 @@ Plot.plot({
 ::: {.table-container}
 ```{ojs result-message}
 html`<i>Filtered to <b>${ds.length.toLocaleString("en")}</b> datasets.${
-  Number.isFinite(n_all) && md.length < n_all
-    ? html` This tool can show ${md.length.toLocaleString("en")} of the <b>${n_all.toLocaleString("en")}</b> tables in the corpus; the ${(n_all - md.length).toLocaleString("en")} it cannot show ${use_qual_filters
+  Number.isFinite(n_all) && md_active.length < n_all
+    ? html` This tool can show ${md_active.length.toLocaleString("en")} of the <b>${n_all.toLocaleString("en")}</b> tables in the corpus; the ${(n_all - md_active.length).toLocaleString("en")} it cannot show ${use_qual_filters
         ? "are missing tags, a bibliography entry, or quantitative descriptors \u2014 turn off qualitative filtering below to include the untagged ones"
         : "are missing a bibliography entry or quantitative descriptors"}.`
-    : html` ${md.length.toLocaleString("en")} datasets are available to filter.`
+    : html` ${md_active.length.toLocaleString("en")} datasets are available to filter.`
 }</i>`
+```
+
+```{ojs csv-download}
+// The filters in force, in words, for the download. Unlike the R snippet this
+// covers every filter on the page, including item text and a ticked "NA".
+filter_text = [
+  use_qual_filters ? "only tables with tags" : null,
+  ...range_inputs.map(({ v, vals }) => is_default_range(v, vals) ? null
+    : `${v}: ${Math.pow(vi[v].base, vals[0])} to ${Math.pow(vi[v].base, vals[1])}`),
+  ...var_inputs.map(({ v, vals }) => vals.length ? `${v}: ${vals.join(" or ")}` : null),
+  collection_vals.length ? `collection: ${collection_vals.join(" or ")}` : null,
+  ...(use_qual_filters ? overlap_inputs.map(({ v, vals }) => is_default_overlap(v, vals) ? null
+    : `${v}: ${vals.length ? vals.join(" or ") : "(none ticked)"}`) : [])
+].filter(e => e !== null).join("; ") || "none"
+
+// One row per table in the current selection. The IRW version and the filters
+// repeat on every row, so the file stays a plain CSV and still says what it is.
+selection_csv = (tables) => {
+  const version = String(arrayify(irw_version_built)[0] ?? "");
+  const text = (x) => x === null || x === undefined ? "" : arrayify(x).filter(v => v !== "NA").join(" | ");
+  return d3.csvFormat(tables.map(d => ({
+    table: d.table_name,
+    ...Object.fromEntries(Object.keys(vi).map(v => [v, d[v]])),
+    longitudinal: text(d.longitudinal),
+    collections: as_array(d.collection).join(" | "),
+    license: text(d.license),
+    reference: text(d.reference),
+    doi: text(d.doi),
+    source_url: text(d.data_url),
+    irw_url: text(d.url),
+    irw_version: version,
+    filters: filter_text
+  })));
+}
+
+{
+  if (ds.length === 0) return html`<span></span>`;  // an empty html`` prints "null"
+  const button = html`<button type="button" class="btn btn-sm btn-outline-primary">Download these ${ds.length.toLocaleString("en")} tables as a list (CSV)</button>`;
+  button.onclick = () => {
+    const url = URL.createObjectURL(new Blob([selection_csv(ds)], {type: "text/csv;charset=utf-8"}));
+    const a = html`<a href="${url}" download="irw_tables.csv"></a>`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return html`<div style="margin: 0.5rem 0;">${button} <small>Table names, sizes, licenses and references, with the IRW version and your filters. It does not contain the responses.</small></div>`;
+}
 ```
 
 ```{ojs table-funs}
@@ -557,7 +622,9 @@ html`<style>
 ```
 
 ```{ojs filter-qual-note}
-html`${use_qual_filters ? "" : html`<p><em>Qualitative filtering is disabled. Datasets missing qualitative tags (age range, sample, license, etc.) are now included in the results, but can't be filtered on those tags. Enable the toggle above to filter by them (this will also exclude untagged datasets again).</em></p>`}`
+// Wrapped in a <div>: with nothing to say, a bare "" is a text node, and Quarto's
+// OJS runtime throws on a cell whose output is not an element.
+html`<div>${use_qual_filters ? "" : html`<p><em>Qualitative filtering is disabled. Datasets missing qualitative tags (age range, sample, license, etc.) are now included in the results, but can't be filtered on those tags. Enable the toggle above to filter by them (this will also exclude untagged datasets again).</em></p>`}</div>`
 ```
 
 ::: {.side-inputs #qual-filter-panel}

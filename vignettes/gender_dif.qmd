@@ -88,6 +88,16 @@ check the compute script (`gender_dif_compute.R`) directly if you're
 relying on the numbers here.
 :::
 
+::: {.callout-warning}
+## Correction (November 2026)
+An earlier version of this page ran the wrong Mantel–Haenszel test on polytomous
+items and fed 1/2-coded dichotomous items to a test that only reads 0 and 1. Both
+produced p ≈ 0 for most items, and the page reported MH flagging 65% of items and
+explained that rate as a limitation of MH. That explanation was wrong; the rate was
+the bug. With the correct tests, MH flags 31% of items and agrees with logistic
+regression on most of them. See [datapages/irw#430](https://github.com/datapages/irw/issues/430).
+:::
+
 ## Motivation
 
 Differential item functioning (DIF) occurs when an item is systematically easier or
@@ -135,12 +145,19 @@ For each dataset we:
 
 | Family | Dichotomous | Polytomous | Detects |
 |--------|-------------|------------|---------|
-| **Mantel-Haenszel** | `difR::difMH` | `difR::difGMH` | Uniform DIF only |
+| **Mantel-Haenszel** | `difR::difMH` | Mantel's ordinal test (`gender_dif_mantel.R`) | Uniform DIF only |
 | **Logistic regression** | `difR::difLogistic` | `difR::difPolyLogistic` | Uniform + non-uniform DIF |
 
 The MH family [@hollandthayer1988mh] uses total score as the matching criterion and
 produces the **ETS Δ** effect size (= −2.35 × ln α̂~MH~) for dichotomous items
 [@hollandthayer1985delta]: |Δ| < 1 negligible (A), 1–1.5 moderate (B), > 1.5 large (C).
+Polytomous items get its ordinal extension, Mantel's (1963) test [@mantel1963chisquare;
+@zwick1993performance], with purification as for dichotomous items and the standardized
+mean difference as its effect size. (An earlier version of this page used `difR::difGMH`
+here. Despite the name, that is the MH test generalized to several focal *groups*, not
+several response categories; with one focal group it hands off to `difMH`, which counts
+only responses of 0 and 1. Two-category items are now recoded to 0/1 before either
+family is run; datapages/irw#430.)
 The logistic family fits ordinal regression models per item and decomposes DIF into a
 uniform component (group main effect) and a non-uniform component (group × score
 interaction).
@@ -181,66 +198,6 @@ ds_summary |>
 
 </details>
 
-### Proportion of items flagged per dataset
-
-```{r}
-#| label: fig-dif-prop
-#| fig-cap: "Proportion of items with significant DIF (α = 0.05) by dataset and method. Datasets ordered by MH DIF rate."
-#| fig-height: 5
-
-level_order <- ds_summary |> arrange(prop_mh) |> pull(short_name)
-
-plot_df <- ds_summary |>
-  pivot_longer(
-    cols      = c(prop_mh, prop_unif, prop_nonunif),
-    names_to  = "method",
-    values_to = "prop_dif"
-  ) |>
-  mutate(
-    method = recode(method,
-      prop_mh      = "MH",
-      prop_unif    = "Logistic (uniform)",
-      prop_nonunif = "Logistic (non-uniform)"
-    ),
-    method     = factor(method, levels = names(pal)),
-    short_name = factor(short_name, levels = level_order),
-    n_sig = case_when(
-      method == "MH"                    ~ n_mh_sig,
-      method == "Logistic (uniform)"    ~ n_unif_sig,
-      method == "Logistic (non-uniform)"~ n_nonunif_sig
-    ),
-    tooltip = paste0(
-      "Dataset: ", dataset, "<br>",
-      "Method: ", method, "<br>",
-      "DIF items: ", n_sig, " / ", n_items, "<br>",
-      "N: ", scales::comma(n_persons)
-    )
-  )
-
-p <- ggplot(plot_df, aes(
-    x = prop_dif, y = short_name, colour = method, text = tooltip
-  )) +
-  geom_point(size = 2.5, alpha = 0.85, position = position_dodge(width = 0.5)) +
-  scale_x_continuous(labels = scales::percent_format(), limits = c(0, 1.05)) +
-  scale_colour_manual(values = pal, name = "Method") +
-  labs(x = "Proportion of items with DIF", y = NULL) +
-  theme(
-    panel.grid.major.y = element_line(colour = "grey92"),
-    axis.text.y        = element_blank()
-  )
-
-ggplotly(p, tooltip = "text") |>
-  layout(
-    yaxis = list(showticklabels = FALSE),
-    annotations = list(list(
-      text      = "α = 0.05 (uncorrected). Hover for item counts and sample size.",
-      showarrow = FALSE, xref = "paper", yref = "paper",
-      x = 0, y = -0.1, xanchor = "left", yanchor = "top",
-      font = list(size = 11, color = "grey50")
-    ))
-  )
-```
-
 ### Overall DIF prevalence
 
 ```{r}
@@ -263,24 +220,109 @@ bind_rows(
 ) |> rename(Method = method)
 ```
 
-DIF is real and common by both methods, and the IRW's scale makes this a uniquely broad
-cross-domain baseline — gender DIF is not confined to a few pathological instruments.
-But the logistic non-uniform component (group × score interaction) flags noticeably
-fewer items than either uniform measure, consistent with the broader measurement
-literature: most gender DIF found here looks like a uniform difficulty shift rather
-than a slope difference.
+```{r}
+#| label: fig-prevalence-hist
+#| fig-cap: "Distribution across datasets of the proportion of items flagged for DIF (α = 0.05, uncorrected), by method. Logistic panels exclude the 41 polytomous datasets with more than 20 items, which have no logistic results."
+#| fig-height: 3.5
 
-### Significance vs. effect size: the key divergence
+ds_summary |>
+  pivot_longer(cols = c(prop_mh, prop_unif, prop_nonunif),
+               names_to = "method", values_to = "prop_dif") |>
+  filter(!is.na(prop_dif)) |>
+  mutate(method = factor(recode(method,
+                                prop_mh      = "MH",
+                                prop_unif    = "Logistic (uniform)",
+                                prop_nonunif = "Logistic (non-uniform)"),
+                         levels = names(pal))) |>
+  ggplot(aes(x = prop_dif, fill = method)) +
+  geom_histogram(binwidth = 0.05, boundary = 0, colour = "white", alpha = 0.85) +
+  facet_wrap(~method) +
+  scale_x_continuous(labels = scales::percent_format(), limits = c(0, 1)) +
+  scale_fill_manual(values = pal, guide = "none") +
+  labs(x = "Proportion of the dataset's items flagged", y = "Datasets")
+```
 
-A central finding of this analysis is that MH significance and ΔR² effect size can
-come apart dramatically, particularly for polytomous items. Many datasets show MH
-flagging rates near 100% while their median ΔR² stays in negligible territory (< 0.035).
-This reflects a known limitation of Mantel-Haenszel for polytomous scales: when
-groups differ substantially on the underlying trait mean, the total-score matching
-criterion is contaminated and the GMH statistic accumulates to near-zero p-values for
-every item — even when per-item effect sizes are trivial. Datasets that land in the
-**lower-right** of the figure below exemplify this pattern. Datasets in the
-**upper-right** (high flag rate *and* large ΔR²) represent genuine widespread DIF.
+Statistically detectable gender DIF is common: roughly a third of items are flagged by
+either uniform method, across a fairly wide range of instruments. The two uniform
+methods land in quite similar places (31% for MH, 28% for logistic), and the
+non-uniform component (group × score interaction) flags noticeably fewer items than
+either. Most of the gender DIF found here looks like a uniform shift rather than a
+slope difference, which is consistent with the broader measurement literature. Whether
+much of it is *large* is a different question, taken up below.
+
+### Do the two methods agree?
+
+Largely, yes. Among items that have results from both families, MH and logistic
+uniform DIF reach the same verdict at α = 0.05 for 82% of polytomous items and 91% of
+dichotomous items, and they flag polytomous items at nearly identical rates (36% each).
+This is what we should expect: both condition on total score and both test a uniform
+group difference, so on most items they are asking the same question. About half of
+the 261 disagreements are close calls, where the method that does not flag the item
+still has p < 0.20. The rest are real disagreements; in a quarter of cases the
+non-flagging method has p > 0.5. Some of that reflects how each method matches
+(discrete score strata for MH, a continuous score in the regression), and for the largest
+polytomous tables the two families were run on different random samples of 5,000.
+
+The same picture holds at the dataset level (@fig-dif-prop). For uniform DIF, the two
+flagging rates correlate at 0.83 across datasets, and 82% of datasets are within 15
+percentage points of the line of equal rates. For non-uniform DIF, about two-thirds of
+datasets sit below the line, since the interaction term flags fewer items than either
+uniform test.
+
+```{r}
+#| label: fig-dif-prop
+#| fig-cap: "Proportion of each dataset's items flagged for DIF (α = 0.05, uncorrected): MH (x-axis) against logistic regression (y-axis), for uniform DIF (left) and non-uniform DIF (right). Each point is one dataset; the dashed line marks equal rates. The 41 polytomous datasets with more than 20 items have no logistic results and are not shown."
+#| fig-height: 4.5
+
+sc_df <- ds_summary |>
+  filter(!is.na(prop_unif)) |>
+  pivot_longer(cols = c(prop_unif, prop_nonunif),
+               names_to = "component", values_to = "prop_log") |>
+  mutate(
+    component = factor(recode(component,
+                              prop_unif    = "Logistic: uniform DIF",
+                              prop_nonunif = "Logistic: non-uniform DIF"),
+                       levels = c("Logistic: uniform DIF", "Logistic: non-uniform DIF")),
+    n_log     = if_else(component == "Logistic: uniform DIF", n_unif_sig, n_nonunif_sig),
+    item_type = if_else(is_poly, "Polytomous", "Dichotomous"),
+    tooltip   = paste0(
+      "Dataset: ", dataset, "<br>",
+      "Type: ", item_type, "<br>",
+      "MH flagged: ", n_mh_sig, " / ", n_items, "<br>",
+      "Logistic flagged: ", n_log, " / ", n_items, "<br>",
+      "N: ", scales::comma(n_persons)
+    )
+  )
+
+p <- ggplot(sc_df, aes(x = prop_mh, y = prop_log, colour = item_type, text = tooltip)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey60") +
+  geom_point(size = 2.2, alpha = 0.8) +
+  facet_wrap(~component) +
+  scale_x_continuous(labels = scales::percent_format(), limits = c(0, 1)) +
+  scale_y_continuous(labels = scales::percent_format(), limits = c(0, 1)) +
+  scale_colour_manual(values = c(Dichotomous = irw_blue, Polytomous = "#4dac26"),
+                      name = "Item type") +
+  labs(x = "Items flagged by MH", y = "Items flagged by logistic regression")
+
+ggplotly(p, tooltip = "text")
+```
+
+### Significance vs. effect size
+
+Where the methods agree on *whether* an item shows DIF, the effect sizes say something
+fairly different about *how much*. No dataset in this sample has a median ΔR² above the
+negligible/moderate threshold of 0.035, yet 39 of the 144 polytomous datasets have MH
+flagging at least half of their items. Those with logistic results sit in the
+lower-right of the figure below.
+
+Why is this? Mostly sample size. Many of these tables have thousands of respondents
+(we sample up to 5,000), and with that much data a test will detect item-level shifts
+that are quite small: the median polytomous item flagged by MH differs between matched
+men and women by 0.15 points on its response scale. Across datasets, the MH flagging
+rate rises with N (Spearman ρ = 0.55). This is not a defect of MH. Logistic regression
+flags the same items, and any significance test would do the same at these sample
+sizes. Significance is telling us that the DIF is detectable. It is not telling us that
+it is large.
 
 ```{r}
 #| label: fig-sig-vs-effect
@@ -336,8 +378,11 @@ ggplotly(p_div, tooltip = "text") |>
   ))
 ```
 
-The same pattern holds at the item level: MH-significant polytomous items cluster near
-zero on ΔR², while MH-significant dichotomous items span a wider effect-size range.
+At the item level, MH-significant items do have larger ΔR² than non-significant ones for
+both item types, so the two measures point in the same direction. But the scales differ
+by item type. Flagged dichotomous items have a median ΔR² of about 0.02, and 15% of them
+exceed 0.07. Flagged polytomous items have a median ΔR² of about 0.001, and essentially
+none exceed 0.035.
 
 ```{r}
 #| label: fig-item-sig-vs-r2
@@ -361,10 +406,13 @@ items_df |>
   theme(axis.text.x = element_text(angle = 15, hjust = 1))
 ```
 
-Even where MH significance is high, the majority of items have ΔR² below 0.035 — the
-conventional "negligible" threshold [@jodoingierl2001effect]. Datasets with genuinely
-large per-item effects (ΔR² > 0.07) are the exception. Read on its own, significance-only
-DIF reporting would inflate the apparent prevalence of meaningful gender bias.
+Overall, 96% of items have ΔR² below 0.035, the conventional "negligible" threshold
+[@jodoingierl2001effect], and about 1% exceed 0.07. Read on its own, significance-only
+DIF reporting would overstate the prevalence of meaningful gender DIF. We would not
+lean too hard on the polytomous ΔR² values, though. Those cutoffs were developed for
+dichotomous items, and the pseudo-R² from an ordinal model with several thresholds
+moves relatively little when a group term is added. A polytomous item can show a
+nontrivial shift on its response scale while its ΔR² remains small.
 
 ### P-value distributions
 
@@ -398,8 +446,9 @@ items_df |>
 
 For dichotomous items the MH odds ratio translates to the ETS Δ scale
 [@hollandthayer1985delta], which classifies DIF severity: |Δ| < 1 = negligible (A),
-1–1.5 = moderate (B), > 1.5 = large (C). Positive Δ means the item is harder for the
-focal group.
+1–1.5 = moderate (B), > 1.5 = large (C). Negative Δ means the item is harder for the
+focal group than for matched members of the reference group; positive Δ means it is
+easier.
 
 ```{r}
 #| label: fig-delta
@@ -421,6 +470,31 @@ if (nrow(delta_df) > 0) {
   message("No dichotomous datasets in current results.")
 }
 ```
+
+### What does large DIF look like?
+
+The tails of these distributions are worth a look, and for many IRW tables we can do
+so with the item text. The clearest cases are items whose content is simply more
+familiar to one group. A few examples, each checked against the raw response rates:
+
+| Table | Item | Pattern |
+|-------|------|---------|
+| `DART_Brysbaert_2020_1` (Dutch author recognition) | "Is the following person an author? Jane Austen" | Women answer correctly 72% of the time, men 40%, with similar total scores (Δ = −4.8 for men as focal group; ΔR² = 0.15) |
+| `mgkt` (general knowledge) | "Which of these are brands of makeup?" | Women score about one point higher on the item despite lower total scores (SMD ≈ +1.2); "Which of these are Broadway musicals?" and "…garments?" lean the same way |
+| `previc_bohn2023` (parent report of child vocabulary) | *Kapitän* ("captain") | Reported for 94.5% of boys and 87.5% of girls with matched totals (Δ = −3.9 for girls as focal group) |
+| `mexico_2025_q4safety_harassment` and `mexico_2024_q4safety_harassment` (INEGI ENSU) | "Someone made rude or offensive catcalls of a sexual nature or about your body that bothered or offended you" | Women report it far more often than men with the same overall count of harassment experiences (Δ ≈ 4–5 for men as focal group; ΔR² ≈ 0.07) |
+| `mexico_2024_q3safety_violence` (INEGI ENSU) | "Have you been groped, touched or kissed… without your consent?" | The same pattern (Δ = 3.3 for men as focal group) |
+
+The ENSU items merit comment. These are victimization reports, not test items, and the
+DIF there reflects a real difference in what men and women experience rather than a
+flaw in the question. Whether that counts as "bias" depends on what the scale is meant
+to measure. (The ENSU and `mgkt` gender columns are numeric codes; we read them with
+the publishers' usual coding, 1 = male and 2 = female, which agrees with the direction
+of the makeup item.)
+
+Not everything in the extreme tail is substantive. The single most extreme dichotomous
+item in an arithmetic table (Δ = −5.2) was answered by 29 people, two of them men.
+Large |Δ| on small or sparse items should be read with that in mind.
 
 ### Logistic R² effect sizes (uniform DIF)
 
@@ -462,12 +536,13 @@ if (nrow(r2_df) > 0) {
 ## Limitations
 
 All analyses use uncorrected α = 0.05; Benjamini-Hochberg correction within each dataset
-would reduce flagging rates. The GMH anticonservatism for polytomous items persists even
-with purification when group trait-mean differences are large — this is a fundamental
-limitation of total-score matching for polytomous data [@hollandthayer1988mh], not a
-tuning issue. Logistic ΔR² is the more reliable metric in those settings. For polytomous
-datasets with more than 20 items, `difPolyLogistic` was skipped due to computational
-cost; those datasets contribute MH results only.
+would reduce flagging rates. Both families match on observed total score, and when the
+groups differ substantially on the trait, total-score matching can produce some spurious
+DIF; purification reduces this but does not remove it. For polytomous datasets with more
+than 20 items, `difPolyLogistic` was skipped due to computational cost; those 41 datasets
+contribute MH results only. For the 44 polytomous tables with more than 5,000
+respondents, the MH and logistic results were computed on different random samples of
+5,000 (the MH step was rerun after the logistic one; see Reproducibility).
 
 More generally: this vignette reports statistical *and* effect-size measures of DIF, but
 doesn't establish which flagged items are substantively meaningful for score
@@ -489,8 +564,10 @@ gender is only one of many possible DIF grouping variables IRW tables could supp
      the only sourced evidence, so it is used here (IRW v264).
      gender_dif_compute.R now records date_run, so the next run is exact. -->
 
-Results were computed on approximately 2026-07-16 using `r nrow(ds_summary)`
-IRW tables. To reproduce:
+Results were first computed on approximately 2026-07-16. The polytomous MH results were
+recomputed on 2026-11-25, and the four 1/2-coded dichotomous tables were rerun in full
+on 2026-11-30 (datapages/irw#430); tables since removed from IRW were dropped. The page
+now uses `r nrow(ds_summary)` IRW tables. To reproduce:
 
 ```r
 # From project root

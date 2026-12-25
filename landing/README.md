@@ -61,6 +61,37 @@ pages) source it, so the two cannot drift. The rules were settled by Ben on
   field for it yet), which gives it its page back. In CI an unreadable ledger stops the build. The
   build log warns about any table on the live sitemap that is about to lose its
   page with no tombstone.
+- **Retired tables get one too.** A table whose latest row in the data repo's
+  `metadata/table_changes.csv` begins "Retired" (split, superseded, rebuilt under
+  another name) and that has no page gets the same `noindex` tombstone, labelled
+  "Retired" when the ledger has no row for it. Every tombstone links the tables
+  in `replaced_by` (and a ledger rename) that have pages: a pointer, not a
+  reason. Recording the retirement with its `replaced_by` is all it takes; in CI
+  an unreadable `table_changes.csv` stops the build.
+- **Build-it-yourself tables get a page when their manifest row has a
+  description** (datapages/irw#514). The manifest is `recipes/manifest.csv` in the
+  data repo, read over HTTP like the ledger. Such a page is its own type: it
+  opens with a banner saying the IRW does not host the table and why, then gives
+  the description, size, columns and the `irw_build()` call. It has no Redivis
+  link, no version stamp and no Croissant file, and it is indexed and listed on
+  `/tables/`. A recipe page replaces the table's tombstone. A withdrawn table
+  whose recipe has no description keeps its tombstone, which then links the
+  recipe's entry on `recipes.html`: a pointer, still no reason. A name that is
+  both hosted and in the manifest keeps its hosted page, with a warning in the
+  log. `IRW_RECIPES_URL` points a local run at another manifest.
+
+## Licence and source in the JSON-LD
+
+`license` is the licence's URL when the dictionary's string names one licence and
+version (`licence_url()`), and otherwise a `CreativeWork` carrying the name and any
+recorded terms: "Custom", "Permission via Email", and licences recorded without a
+version, whose version is not guessed. The Croissant file uses the same URL, and keeps
+the plain string where there is none. A new licence string needs a line in
+`licence_url()` only if it has a page of its own; without one it still publishes by name.
+
+`isBasedOn` is the dictionary's data URL, for every source: the original deposit, or the
+generating script for a simulated table. It is left out when the cell holds no web
+address (datapages/irw#482).
 
 ## Non-core sources
 
@@ -72,7 +103,7 @@ unique across all sources, which is why the 66 nominal tables were renamed to
 no `variables` column. The same licence, known-issue and tombstone rules apply.
 
 - **Simulated** (`sim`): a "Simulated data" notice, the source URL labelled as the
-  generating script and used as schema.org `isBasedOn`, and any `cov_true_*`
+  generating script, and any `cov_true_*`
   columns named as true generating values.
 - **Competitions** (`comp`): sized as comparisons among agents; the Croissant
   record set is `agent_a`, `agent_b`, `winner` instead of `id`, `item`, `resp`.
@@ -142,10 +173,33 @@ A generic data URL groups loosely: `openpsychometrics.org/_rawdata` puts 21
 unrelated scales in one family, and a CRAN package page groups that package's
 example datasets. "From the same source" is still true of them.
 
+## Collection pages
+
+`landing/collection_pages.R`, sourced by the emitter, writes a page per
+collection at `/collections/<slug>/` (ben-domingue/irw#4090): what the
+collection is, its size, licences and languages, code to fetch it, a sortable
+list of its member tables linking to their pages, the studies they come from,
+and the collections that overlap it. It reads nothing itself; the emitter hands
+it the registry, the memberships and the facts it gathered for each table page.
+
+- **Which collections get one** is `collection_has_page()` in `page_rules.R`,
+  shared with `collections.qmd`, which links to the pages: every collection in
+  the registry. `REVIEWED_COLLECTIONS`, beside it, names the ones built by a
+  pattern over construct names (`tagged-subset-only`) whose members have been
+  reviewed table by table (#4090); it sets what their pages say about coverage.
+- **Only tables with a page are listed**, so a page's count can be lower than the
+  registry's `n_tables`.
+- The pages are in `sitemap-collections.xml`. `/collections/` itself redirects to
+  `collections.html`.
+- Same determinism rule as the table pages.
+
+To check the pages without Redivis credentials, call `emit_collection_pages()` with data frames
+built from the data repo's `metadata/*.csv`.
+
 ## Sitemaps
 
 `https://itemresponsewarehouse.org/sitemap.xml`, the URL `robots.txt` names and
-Search Console holds, is a sitemap index over two files:
+Search Console holds, is a sitemap index over three files:
 
 - `sitemap-tables.xml`, written by this emitter: `/tables/` and every page
   except the flagged and tombstoned ones. No `<lastmod>`: nothing the emitter
@@ -159,7 +213,10 @@ Search Console holds, is a sitemap index over two files:
   lastmod at all). Directory index pages are listed as `/` and `/vignettes/`,
   matching their canonical tags. Pages with a robots `noindex` are left out.
 
-`write_sitemaps.R` fails the build if either file passes the protocol's 50,000
+- `sitemap-collections.xml`, written by `collection_pages.R`: one URL per
+  collection page, no `<lastmod>` for the same reason.
+
+`write_sitemaps.R` fails the build if any of them passes the protocol's 50,000
 URLs or 50MB.
 
 ## URLs

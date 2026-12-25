@@ -74,6 +74,7 @@ suppressWarnings(suppressMessages({
   library(redivis); library(jsonlite)
 }))
 source(file.path("landing", "page_rules.R"))   # SHARD_REF, blank(), slug_of(), page_tables()
+source(file.path("landing", "collection_pages.R"))   # emit_collection_pages()
 
 SITE_URL     <- "https://itemresponsewarehouse.org"
 OUT_DIR      <- file.path("_site", "tables")
@@ -109,6 +110,13 @@ STANDARD <- list(exact = list(), family = list())
 # Data defects are tracked in the data repo, not this one: a known-issue banner
 # and the index's flag both point here.
 ISSUE_URL    <- "https://github.com/ben-domingue/irw/issues/"
+# Build-it-yourself tables (datapages/irw#514): the recipe manifest in the data
+# repo. Read, not forked. IRW_RECIPES_URL points a local preview at a manifest
+# that is not on main yet; CI never sets it.
+RECIPES_URL  <- Sys.getenv("IRW_RECIPES_URL", paste0(
+  "https://raw.githubusercontent.com/ben-domingue/irw/main/recipes/manifest.csv"))
+RECIPES_PAGE <- paste0(SITE_URL, "/recipes.html")
+RECIPE_SRC   <- "https://github.com/ben-domingue/irw/blob/main/recipes/"
 # Redivis' table.listRows endpoint serves a public table as CSV with no token, but
 # only up to 100MB: above that it answers 401 "Results larger than 100MB are not
 # supported for unauthenticated requests". The cutoff follows the table's own
@@ -272,6 +280,29 @@ clean_doi <- function(x) {
 # The data standard's schema table: list(exact = name -> first sentence,
 # family = prefix -> first sentence). Same parsing rules as stage 14 and the
 # MCP: a backticked `name*` or `nameN` is a family.
+# The recipe manifest, one row per build-it-yourself table. A failed read gives
+# no rows: recipe pages are then not emitted and their names fall back to
+# whatever the withdrawal ledger says, which is the state before this existed.
+.read_recipes <- function() {
+  cols <- c("table", "recipe", "source_title", "source_url", "access", "why_not_hosted",
+            "you_need", "n_responses", "n_participants", "n_items", "sha256", "verified",
+            "description", "citation", "variables")
+  empty <- as.data.frame(setNames(rep(list(character(0)), length(cols)), cols),
+                         stringsAsFactors = FALSE)
+  tryCatch({
+    m <- utils::read.csv(url(RECIPES_URL), stringsAsFactors = FALSE, colClasses = "character",
+                         check.names = FALSE, encoding = "UTF-8")
+    for (k in setdiff(cols, names(m))) m[[k]] <- rep("", nrow(m))
+    m <- m[!is.na(m$table) & nzchar(m$table), cols, drop = FALSE]
+    m[] <- lapply(m, function(v) { v[is.na(v)] <- ""; v })
+    m[order(tolower(m$table)), , drop = FALSE]
+  }, error = function(e) {
+    message("[landing] WARNING: could not read the recipe manifest (", conditionMessage(e),
+            ") -- no recipe pages this run.")
+    empty
+  })
+}
+
 .read_standard <- function() {
   lines <- tryCatch(readLines(url(STANDARD_RAW_URL), warn = FALSE, encoding = "UTF-8"),
     error = function(e) {
@@ -561,19 +592,41 @@ uniqueness_html <- function(x) {
     "granularity: see the <a href=\"", STANDARD_URL, "\">data standard</a>.</p>\n")
 }
 
+# What the data standard says a column means, or "" when it says nothing: the
+# exact entry for a standard column, the family entry (qmatrix*, trial_*, ...)
+# for a member of one. Covariates are never given their family's generic text.
+column_meaning <- function(col, defined_by, standard) {
+  if (defined_by == "standard") return(standard$exact[[col]] %||% "")
+  if (defined_by == "standard_family" && !startsWith(col, "cov_")) {
+    fam <- names(standard$family)[startsWith(col, names(standard$family))]
+    if (length(fam)) return(standard$family[[fam[which.max(nchar(fam))]]])
+  }
+  ""
+}
+
+# A column's description for the JSON-LD (datapages/irw#482, item 2): the same
+# facts the Codebook section shows, as plain text. "" when the codebook has
+# nothing to say, and the column is then listed by name alone, as before.
+column_description <- function(col, docs, standard) {
+  if (is.null(docs) || !nrow(docs)) return("")
+  r <- docs[docs$column == col, , drop = FALSE]
+  if (!nrow(r)) return("")
+  r <- r[1, ]
+  meaning <- column_meaning(col, r$defined_by, standard)
+  if (nzchar(meaning)) return(meaning)
+  if (startsWith(col, "cov_"))
+    return(if (nzchar(r$source_column))
+      paste0("Respondent covariate, from the source column ", r$source_column, ".")
+      else "Respondent covariate.")
+  ""
+}
+
 codebook_html <- function(x, standard) {
   d <- x$coldocs
   if (is.null(d) || !nrow(d) || !length(x$variables)) return("")
   d <- d[match(x$variables, d$column, nomatch = 0), , drop = FALSE]  # the table's own order
   if (!nrow(d)) return("")
-  meaning_of <- function(col, defined_by) {
-    if (defined_by == "standard") return(standard$exact[[col]] %||% "")
-    if (defined_by == "standard_family" && !startsWith(col, "cov_")) {
-      fam <- names(standard$family)[startsWith(col, names(standard$family))]
-      if (length(fam)) return(standard$family[[fam[which.max(nchar(fam))]]])
-    }
-    ""
-  }
+  meaning_of <- function(col, defined_by) column_meaning(col, defined_by, standard)
   row_html <- function(i) {
     r <- d[i, ]
     line_url <- if (nzchar(r$script) && nzchar(r$script_line))
@@ -720,6 +773,47 @@ TAG_COLS <- c("age range", "child age (for child-focused studies)", "sample",
 
 # schema.org/Dataset. Field order is fixed and the object is built the same way
 # for every table, so two runs over unchanged data serialise byte-identically.
+# The page that states a licence, or "" when the string names no single one
+# (datapages/irw#482). "Custom" and "Permission via Email" have no such page,
+# and a licence recorded without its version ("CC BY", "CC-BY (unspecified)")
+# gets no URL because choosing a version would be a guess.
+licence_url <- function(lic) {
+  l <- trimws(chr(lic))
+  cc <- regmatches(l, regexec("^CC (BY(?:-NC)?(?:-ND|-SA)?) ([1-4]\\.[0-9])$", l, perl = TRUE))[[1]]
+  if (length(cc))
+    return(paste0("https://creativecommons.org/licenses/", tolower(cc[2]), "/", cc[3], "/"))
+  switch(l,
+    "Apache 2.0" = , "Apache License (== 2.0)" = "https://www.apache.org/licenses/LICENSE-2.0",
+    "Etalab 2.0" = "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+    "CC0 1.0"    = "https://creativecommons.org/publicdomain/zero/1.0/",
+    "GPL-2"      = , "GPL-2.0" = "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html",
+    "GPL-3"      = , "GPL-3.0" = "https://www.gnu.org/licenses/gpl-3.0.html",
+    "LGPL-3.0"   = "https://www.gnu.org/licenses/lgpl-3.0.html",
+    "MIT"        = "https://opensource.org/license/mit",
+    "ODbL 1.0"   = "https://opendatacommons.org/licenses/odbl/1-0/",
+    "ODC-By"     = "https://opendatacommons.org/licenses/by/1-0/",
+    "")
+}
+
+# schema.org `license` takes a URL or a CreativeWork. Without a URL the name is
+# given as a CreativeWork, with the recorded terms when there are any.
+jsonld_license <- function(x) {
+  u <- licence_url(x$license)
+  if (nzchar(u)) return(u)
+  w <- list("@type" = "CreativeWork", name = chr(x$license))
+  if (!blank(x$license_terms)) w$description <- chr(x$license_terms)
+  w
+}
+
+# The web addresses in the dictionary's data-URL cell. A few cells hold several
+# separated by ";", a few hold none ("Author Permission"), and some links carry
+# raw spaces.
+source_urls <- function(v) {
+  if (blank(v)) return(character(0))
+  u <- trimws(strsplit(chr(v), ";\\s*(?=https?://)|\\s+;\\s*", perl = TRUE)[[1]])
+  unique(gsub(" ", "%20", u[grepl("^https?://", u)], fixed = TRUE))
+}
+
 build_jsonld <- function(x) {
   d <- list(
     "@context"    = "https://schema.org/",
@@ -731,7 +825,7 @@ build_jsonld <- function(x) {
     datePublished = x$irw_released_date
   )
   d$description <- x$long_description
-  if (!blank(x$license))   d$license   <- x$license
+  if (!blank(x$license))   d$license   <- jsonld_license(x)
   if (!blank(x$doi_url))   d$citation  <- x$doi_url
   if (!blank(x$reference)) d$creditText <- x$reference
 
@@ -755,12 +849,18 @@ build_jsonld <- function(x) {
   d$publisher <- list(
     "@type" = "Organization", name = "Stanford University Redivis", url = "https://redivis.com")
 
-  # A simulated table is based on the script that generated it, not on a study.
-  if (x$src == "sim" && !blank(x$source_url)) d$isBasedOn <- x$source_url
+  # Where the data came from: the original deposit or, for a simulated table, the
+  # script that generated it. One address stays a string; several become an array.
+  based <- source_urls(x$source_url)
+  if (length(based)) d$isBasedOn <- based
   if (length(x$keywords)) d$keywords <- x$keywords
   if (length(x$variables)) {
-    d$variableMeasured <- lapply(x$variables, function(v)
-      list("@type" = "PropertyValue", name = v))
+    d$variableMeasured <- lapply(x$variables, function(v) {
+      pv <- list("@type" = "PropertyValue", name = v)
+      desc <- column_description(v, x$coldocs, STANDARD)
+      if (nzchar(desc)) pv$description <- desc
+      pv
+    })
   }
   # The CSV download is listed only when x$rows_url exists, i.e. the table is
   # small enough for Redivis to serve without a login (see ANON_MAX_BYTES). A
@@ -845,7 +945,8 @@ build_croissant <- function(x) {
     # A real date, taken from the manifest row for this IRW version -- never the
     # current date, which would change the file on every render (rule 1).
     datePublished = x$irw_released_date,
-    license      = if (!blank(x$license)) x$license else
+    license      = if (nzchar(licence_url(x$license))) licence_url(x$license) else
+                     if (!blank(x$license)) x$license else
                      "See the IRW record for licence terms.",
     citation     = if (!blank(x$reference)) x$reference else
                      paste0("Item Response Warehouse table '", x$table, "', IRW v",
@@ -1283,6 +1384,7 @@ build_page <- function(x) {
     list("Ballots cast",              num_fmt(x$m$n_ballots_cast)),
     list("Ballots with marks",        num_fmt(x$m$n_ballots_with_marks)),
     list("Duplicate marks",           num_fmt(x$m$n_duplicate_marks)),
+    list("Rankings with a tie",       num_fmt(x$m$n_tied_ballots)),
     list("Overvotes",                 num_fmt(x$m$n_overvotes)),
     list("Write-ins",                 num_fmt(x$m$n_writeins)),
     list("Write-in allowed",          x$m$write_in_allowed),
@@ -1349,8 +1451,10 @@ build_page <- function(x) {
       # decision with the evidence named. It travels with the membership
       # precisely so a reader can weigh it, so it belongs on the page.
       how <- trimws(sub("^rule:.*", "by rule", chr(cl$basis[i])))
-      paste0("<li>", if (nzchar(lab)) paste0(esc(lab), " ") else "",
-             "<code>", esc(cl$collection[i]), "</code>",
+      # Its own page where it has one, else its entry on the collections page.
+      paste0("<li><a href=\"", coll_link(chr(cl$collection[i]), chr(cl$coverage[i])), "\">",
+             if (nzchar(lab)) paste0(esc(lab), " ") else "",
+             "<code>", esc(cl$collection[i]), "</code></a>",
              if (nzchar(how)) paste0(" &mdash; <span class=\"note\">",
                                      esc(how), "</span>") else "", "</li>")
     }, character(1))
@@ -1553,6 +1657,14 @@ build_index <- function(rows, irw_version) {
     flag <- if (nzchar(r$issue)) paste0(
       "<a class=\"flag\" href=\"", ISSUE_URL, esc(r$issue),
       "\" title=\"Open data defect -- see irw#", esc(r$issue), "\">known issue</a>") else ""
+    # A build-it-yourself table (#514) is listed, and says so where a hosted
+    # table names its licence and Redivis dataset.
+    if (isTRUE(r$recipe)) return(paste0(
+    "<tr data-t=\"", esc(r$slug), "\" data-n=\"", num_raw(r$n_responses), "\">",
+    "<td><a href=\"", esc(r$slug), "/\">", esc(r$table), "</a></td>",
+    "<td>", esc(num_fmt(r$n_responses)), "</td>",
+    "<td class=\"restrict\">the source&rsquo;s terms</td>",
+    "<td>not hosted: build it yourself</td></tr>"))
     paste0(
     "<tr data-t=\"", esc(r$slug), "\" data-n=\"", num_raw(r$n_responses), "\">",
     "<td><a href=\"", esc(r$slug), "/\">", esc(r$table), "</a>",
@@ -1561,22 +1673,27 @@ build_index <- function(rows, irw_version) {
     "<td", if (length(licence_terms(r$license))) " class=\"restrict\"" else "", ">",
     esc(r$license), "</td>",
     "<td>", esc(r$shard), "</td></tr>")}, character(1)), collapse = "\n")
+  n_recipe <- sum(vapply(rows, function(r) isTRUE(r$recipe), logical(1)))
+  n_hosted <- length(rows) - n_recipe
   paste0(
 "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
 "<title>IRW table pages &mdash; Item Response Warehouse</title>\n",
 "<link rel=\"canonical\" href=\"", SITE_URL, "/tables/\">\n",
 "<meta name=\"description\" content=\"A page for each of the ",
-format(length(rows), big.mark = ","), " tables in the Item Response Warehouse, ",
+format(n_hosted, big.mark = ","), " tables in the Item Response Warehouse, ",
 "each with schema.org and Croissant metadata.\">\n",
 "<style>", PAGE_CSS, "</style>\n</head>\n<body>\n",
 "<nav class=\"crumb\"><a href=\"", SITE_URL, "/\">Item Response Warehouse</a> / Tables</nav>\n",
 "<h1>IRW table pages</h1>\n",
-"<p class=\"sub\">", format(length(rows), big.mark = ","), " tables, each with a page ",
+"<p class=\"sub\">", format(n_hosted, big.mark = ","), " tables, each with a page ",
 "naming the IRW version it describes and carrying schema.org/Dataset and Croissant ",
 "metadata. Click a heading to sort. To filter by size, response type or ",
 "classification, use ",
-"<a href=\"", SITE_URL, "/data.html\">Browse the IRW Data</a>.</p>\n",
+"<a href=\"", SITE_URL, "/data.html\">Browse the IRW Data</a>.",
+if (n_recipe > 0) paste0(" The list also has ", n_recipe, " <a href=\"", RECIPES_PAGE,
+  "\">build-it-yourself tables</a>, which the IRW does not host.") else "",
+"</p>\n",
 "<input class=\"find\" type=\"search\" placeholder=\"Filter by table name\" ",
 "aria-label=\"Filter by table name\" oninput=\"",
 "var q=this.value.toLowerCase();",
@@ -1598,24 +1715,134 @@ SORT_JS,
 
 # A withdrawn table keeps its URL: an indexed or cited address must not become a
 # 404. Deliberately vague (Ben, 2026-09-19): "Withdrawn" and the date, no reason.
-# A renamed table also links its new name, when that has a page: a pointer, not a
-# reason. noindex, no JSON-LD, no Croissant file, no sitemap entry.
-build_tombstone <- function(table, date, renamed_to = "") {
+# A retired table the ledger lacks (page_rules.R, retired_tbl) says "Retired"
+# instead. Either kind links the tables that replaced it -- a rename from the
+# ledger, successors from table_changes.csv -- when they have pages: a pointer,
+# not a reason. noindex, no JSON-LD, no Croissant file, no sitemap entry.
+# `successors` is a character vector of true table names, already filtered to
+# those with a page.
+build_tombstone <- function(table, date, successors = character(0), label = "Withdrawn",
+                            recipe = FALSE) {
+  links <- paste0("<a href=\"", SITE_URL, "/tables/", slug_of(successors), "/\">",
+                  vapply(successors, esc, character(1), USE.NAMES = FALSE), "</a>")
+  said <- if (length(links) <= 2) paste(links, collapse = " and ")
+          else paste0(paste(links[-length(links)], collapse = ", "), " and ", links[length(links)])
   paste0(
 "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
-"<title>", esc(table), " (withdrawn) &mdash; Item Response Warehouse</title>\n",
+"<title>", esc(table), " (", tolower(label), ") &mdash; Item Response Warehouse</title>\n",
 "<meta name=\"robots\" content=\"noindex\">\n",
 "<style>", PAGE_CSS, "</style>\n</head>\n<body>\n",
 "<nav class=\"crumb\"><a href=\"", SITE_URL, "/\">Item Response Warehouse</a> / ",
 "<a href=\"", SITE_URL, "/tables/\">Tables</a> / ", esc(table), "</nav>\n",
 "<h1>", esc(table), "</h1>\n",
-"<div class=\"issue\"><p><strong>Withdrawn</strong>",
+"<div class=\"issue\"><p><strong>", label, "</strong>",
 if (!blank(date)) paste0(" on ", esc(date)) else "", ".",
-if (nzchar(renamed_to)) paste0(" It continues as <a href=\"", SITE_URL, "/tables/",
-  slug_of(renamed_to), "/\">", esc(renamed_to), "</a>.") else "",
+if (length(successors) == 1) paste0(" It continues as ", said, ".")
+else if (length(successors) > 1) paste0(" Its data continue in ", said, ".") else "",
+# A pointer, not a reason: the table can be rebuilt from its source (#514).
+if (recipe) paste0(" It can be built from the source: see its <a href=\"", RECIPES_PAGE,
+                   "#t-", esc(tolower(table)), "\">recipe</a>.") else "",
 "</p></div>\n",
 "<footer><a href=\"", SITE_URL, "/tables/\">All IRW table pages</a></footer>\n",
+"</body>\n</html>\n")
+}
+
+# ---------------------------------------------------------------- recipe pages
+
+# A build-it-yourself table (datapages/irw#514): IRW publishes the script that
+# builds it, not the table. Its page must never read as a hosted table with the
+# download missing, so it opens with a banner saying so and has no Redivis link,
+# no version stamp, no Croissant file and no `distribution` in its JSON-LD. It is
+# indexed: the page is how a search for the table reaches the recipe.
+# Only a manifest row with a `description` gets a page; the rest stay rows on
+# recipes.html. `r` is one manifest row, as a list.
+recipe_variables <- function(r) {
+  v <- trimws(strsplit(r$variables, ";", fixed = TRUE)[[1]])
+  v[nzchar(v)]
+}
+
+build_recipe_jsonld <- function(r, page_url) {
+  d <- list(
+    "@context"  = "https://schema.org/",
+    "@type"     = "Dataset",
+    name        = r$table,
+    url         = page_url,
+    identifier  = page_url,
+    description = paste0(r$description, " The Item Response Warehouse does not host this ",
+                         "table: it publishes a script that builds it from the source's own ",
+                         "files, which the user obtains from the source under its terms."),
+    isAccessibleForFree = TRUE)
+  if (!blank(r$citation))   d$creditText <- r$citation
+  if (!blank(r$source_url)) d$isBasedOn  <- r$source_url
+  d$includedInDataCatalog <- list(
+    "@type" = "DataCatalog", name = "Item Response Warehouse", url = SITE_URL)
+  vars <- recipe_variables(r)
+  if (length(vars)) d$variableMeasured <- lapply(vars, function(v)
+    list("@type" = "PropertyValue", name = v))
+  d
+}
+
+build_recipe_page <- function(r) {
+  page_url <- paste0(SITE_URL, "/tables/", slug_of(r$table), "/")
+  jsonld <- toJSON(build_recipe_jsonld(r, page_url), auto_unbox = TRUE, pretty = TRUE,
+                   null = "null")
+  open_src <- identical(r$access, "open")
+  src_link <- if (!blank(r$source_url)) paste0("<a href=\"", esc(r$source_url), "\">",
+                                               esc(r$source_title), "</a>") else esc(r$source_title)
+  banner <- paste0(
+    "<div class=\"issue\">\n<p><strong>Build it yourself.</strong> The Item Response ",
+    "Warehouse does not host this table and has no copy to give you. ",
+    if (open_src) "A script downloads the data from the source and builds the table on your machine."
+    else "You get the data from the source, under the source&rsquo;s own terms, and a script builds the table on your machine.",
+    "</p>\n<p>Not hosted because: ", esc(r$why_not_hosted), ".</p>\n</div>\n")
+  about <- kv_rows(list(
+    list("Description", r$description),
+    list("Reference",   r$citation),
+    list("Source data", r$source_url)))
+  size <- kv_rows(list(
+    list("Responses",   num_fmt(r$n_responses)),
+    list("Respondents", num_fmt(r$n_participants)),
+    list("Items",       num_fmt(r$n_items))))
+  vars <- recipe_variables(r)
+  cols <- if (length(vars)) paste0("<p>",
+    paste0("<code>", vapply(vars, esc, character(1)), "</code>", collapse = ", "),
+    "</p>\n<p class=\"note\">Column names follow the <a href=\"", STANDARD_URL,
+    "\">IRW data standard</a>. The recipe&rsquo;s first lines say what each holds.</p>\n") else ""
+  call <- if (open_src) paste0("irw_build(\"", r$table, "\")") else
+    paste0("irw_build(\"", r$table, "\", raw = \"<the file or files you downloaded>\")")
+  build <- paste0(
+    "<p><strong>You need:</strong> ", esc(r$you_need), "</p>\n",
+    "<p>In R, with the <a href=\"https://github.com/itemresponsewarehouse/Rpkg\">irw</a> package:</p>\n",
+    "<pre><code>", esc(call), "</code></pre>\n",
+    "<p>It runs the recipe <a href=\"", RECIPE_SRC, esc(r$recipe), "\"><code>", esc(r$recipe),
+    "</code></a> and checks two things: that your file is the one the recipe was written for, ",
+    "and that the table it built is the one described here, by row, person and item counts ",
+    "and by the SHA-256 of the finished table:</p>\n",
+    "<p><code>", esc(r$sha256), "</code></p>\n",
+    "<p class=\"note\">Recipe last verified ", esc(r$verified), ". ",
+    "<a href=\"", RECIPES_PAGE, "\">How recipes work</a>, and how to run one without the package.</p>\n")
+  paste0(
+"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
+"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n",
+"<title>", esc(r$table), " (build it yourself) &mdash; Item Response Warehouse</title>\n",
+"<link rel=\"canonical\" href=\"", esc(page_url), "\">\n",
+"<meta name=\"description\" content=\"", esc(substr(paste0(r$description,
+  " Not hosted by the IRW: built on your own machine from the source's files."), 1, 300)), "\">\n",
+"<style>", PAGE_CSS, "</style>\n",
+"<script type=\"application/ld+json\">\n", jsonld, "\n</script>\n",
+"</head>\n<body>\n",
+"<nav class=\"crumb\"><a href=\"", SITE_URL, "/\">Item Response Warehouse</a> / ",
+"<a href=\"", SITE_URL, "/tables/\">Tables</a> / ", esc(r$table), "</nav>\n",
+"<h1>", esc(r$table), "</h1>\n",
+"<p class=\"sub\">A build-it-yourself table from ", src_link, ".</p>\n",
+banner,
+section("About this table", about),
+section("Size", size),
+section("Columns", cols),
+section("Build the table", build, id = "build"),
+"<footer>Part of the <a href=\"", SITE_URL, "/\">Item Response Warehouse</a>. ",
+"<a href=\"", RECIPES_PAGE, "\">All build-it-yourself tables</a>.</footer>\n",
 "</body>\n</html>\n")
 }
 
@@ -1784,20 +2011,50 @@ main <- function() {
   tables <- page_tables(md, bib, live = live_names)
   # A tombstone for every withdrawn name that has no page. A name withdrawn in
   # one dataset but live in another keeps its page (page_tables), so no tombstone.
+  # Build-it-yourself tables (#514). A name that is hosted keeps its hosted page;
+  # that state is a stale manifest row, which the data repo's stage 10 refuses.
+  recipes <- .read_recipes()
+  both <- recipes$table[tolower(recipes$table) %in% tolower(tables)]
+  if (length(both))
+    message("[landing] WARNING: in the recipe manifest but hosted, so they keep the hosted page: ",
+            paste(both, collapse = ", "))
+  recipes <- recipes[!(tolower(recipes$table) %in% tolower(tables)), , drop = FALSE]
+  recipe_pages <- recipes[nzchar(trimws(recipes$description)), , drop = FALSE]
   withdrawn <- withdrawn_tbl()
-  withdrawn <- withdrawn[!(tolower(withdrawn$table) %in% tolower(tables)), , drop = FALSE]
+  withdrawn <- withdrawn[!(tolower(withdrawn$table) %in%
+                           tolower(c(tables, recipe_pages$table))), , drop = FALSE]
   withdrawn <- withdrawn[!duplicated(tolower(withdrawn$table)), , drop = FALSE]
-  # A rename links on only when the new name has a page.
-  withdrawn$renamed_to[!(tolower(withdrawn$renamed_to) %in% tolower(tables))] <- ""
-  withdrawn$renamed_to <- tables[match(tolower(withdrawn$renamed_to), tolower(tables))]
-  withdrawn$renamed_to[is.na(withdrawn$renamed_to)] <- ""
+  withdrawn$label <- rep("Withdrawn", nrow(withdrawn))
+  # Retired tables (table_changes.csv) with neither a page nor a ledger row get
+  # the same tombstone, labelled "Retired"; ledger rows keep their wording.
+  retired <- retired_tbl()
+  ret_new <- retired[!(tolower(retired$table) %in%
+                       tolower(c(tables, withdrawn$table, recipe_pages$table))), , drop = FALSE]
+  if (nrow(ret_new))
+    withdrawn <- rbind(withdrawn, data.frame(table = ret_new$table, dataset = "",
+      date = ret_new$date, renamed_to = "", label = "Retired", stringsAsFactors = FALSE))
+  withdrawn <- withdrawn[order(tolower(withdrawn$table)), , drop = FALSE]
+  # Successors: the ledger's rename plus table_changes' replaced_by, linked only
+  # where they have a page, under their true names, sorted.
+  succ_of <- setNames(retired$successors, tolower(retired$table))
+  withdrawn_succ <- lapply(seq_len(nrow(withdrawn)), function(i) {
+    s <- c(withdrawn$renamed_to[i],
+           trimws(strsplit(succ_of[tolower(withdrawn$table[i])] %||% "", ";", fixed = TRUE)[[1]]))
+    s <- tables[match(unique(tolower(s[!is.na(s) & nzchar(s)])), tolower(tables))]
+    s <- s[!is.na(s)]
+    s[order(tolower(s))]
+  })
   issues <- known_issues()
   issue_of <- setNames(issues$issue, tolower(issues$table))
-  .assert_no_slug_collisions(c(tables, withdrawn$table))
+  .assert_no_slug_collisions(c(tables, withdrawn$table, recipe_pages$table))
+  # A withdrawn table that has a recipe but no recipe page: its tombstone points
+  # to the recipe's entry on recipes.html.
+  withdrawn$recipe <- tolower(withdrawn$table) %in% tolower(recipes$table)
   in_shard <- md$table[as.character(md$dataset) %in% names(PAGE_REF)]
   held <- sort(in_shard[!(tolower(in_shard) %in% tolower(c(tables, withdrawn$table)))])
   message("[landing] ", length(tables), " tables get a page; ", nrow(withdrawn),
-          " tombstones; ", length(held), " held (no licence, or not listed on Redivis)")
+          " tombstones (", sum(withdrawn$label == "Retired"), " of them retired, not in the ledger); ",
+          length(held), " held (no licence, or not listed on Redivis)")
 
   # The anonymous CSV URL for a table, pinned to the dataset version the page
   # reports: datapages.<shard>:v7_0.<table>. Addressed by name, never by
@@ -2012,15 +2269,32 @@ main <- function() {
                                      # cov has no responses either; its count is people (N)
                                      n_responses = if (src %in% c("conj", "rank")) mrow$n_rows
                                                    else if (src == "cov") mrow$n_obs else mrow$n_responses,
-                                     license = x$license, issue = x$issue)
+                                     license = x$license, issue = x$issue,
+                                     # for the collection pages (collection_pages.R)
+                                     n_participants = mrow$n_participants, n_items = mrow$n_items,
+                                     description = x$description, reference = x$reference,
+                                     doi_url = doi_url, variables = paste(vars, collapse = "|"),
+                                     lang = tags[["primary language(s)"]] %||% "")
     if (!nzchar(x$rows_url)) too_big <- c(too_big, x$table)
   }
 
   for (i in seq_len(nrow(withdrawn))) {
     page_dir <- file.path(OUT_DIR, slug_of(withdrawn$table[i]))
     dir.create(page_dir, recursive = TRUE, showWarnings = FALSE)
-    writeLines(build_tombstone(withdrawn$table[i], withdrawn$date[i], withdrawn$renamed_to[i]),
+    writeLines(build_tombstone(withdrawn$table[i], withdrawn$date[i], withdrawn_succ[[i]],
+                               withdrawn$label[i], withdrawn$recipe[i]),
                file.path(page_dir, "index.html"))
+  }
+
+  for (i in seq_len(nrow(recipe_pages))) {
+    r <- as.list(recipe_pages[i, , drop = FALSE])
+    page_dir <- file.path(OUT_DIR, slug_of(r$table))
+    dir.create(page_dir, recursive = TRUE, showWarnings = FALSE)
+    writeLines(build_recipe_page(r), file.path(page_dir, "index.html"))
+    urls <- c(urls, paste0(SITE_URL, "/tables/", slug_of(r$table), "/"))
+    rows[[length(rows) + 1]] <- list(table = r$table, slug = slug_of(r$table), shard = "",
+                                     n_responses = r$n_responses, license = "", issue = "",
+                                     recipe = TRUE)
   }
 
   rows <- rows[order(vapply(rows, function(r) tolower(r$table), character(1)))]
@@ -2028,10 +2302,23 @@ main <- function() {
   urls <- c(urls, paste0(SITE_URL, "/tables/"))
   write_tables_sitemap(unique(urls))
 
+  # Collection pages list their members, and only tables with a hosted page
+  # can be listed, so they are built from the rows just written.
+  hosted <- rows[!vapply(rows, function(r) isTRUE(r$recipe), logical(1))]
+  f <- function(nm) vapply(hosted, function(r) { v <- r[[nm]]; if (is.null(v) || length(v) != 1 || is.na(v)) "" else as.character(v) }, character(1))
+  info <- data.frame(table = f("table"), slug = f("slug"), n_responses = f("n_responses"),
+                     n_participants = f("n_participants"), n_items = f("n_items"),
+                     license = f("license"), description = f("description"),
+                     reference = f("reference"), doi_url = f("doi_url"),
+                     variables = f("variables"), lang = f("lang"), stringsAsFactors = FALSE)
+  info$.k <- tolower(info$table)
+  emit_collection_pages(coll, cmem, info, irw_version)
+
   flagged_n <- sum(tolower(tables) %in% names(issue_of))
-  message("[landing] emitted ", length(rows), " pages (", flagged_n,
-          " with a known-issue banner, noindex) and ", length(rows) - flagged_n,
-          " Croissant files; ", nrow(withdrawn), " tombstones")
+  message("[landing] emitted ", length(tables), " pages (", flagged_n,
+          " with a known-issue banner, noindex) and ", length(tables) - flagged_n,
+          " Croissant files; ", nrow(withdrawn), " tombstones (", sum(withdrawn$recipe),
+          " pointing to a recipe); ", nrow(recipe_pages), " recipe pages")
   message("[landing] ", length(too_big), " tables exceed ", ANON_MAX_BYTES / 1e6,
           "MB and have no no-account CSV download")
   stale <- setdiff(tolower(issues$table), tolower(tables))
@@ -2045,7 +2332,7 @@ main <- function() {
     message("[landing] WARNING: version_manifest.tsv lags Redivis for: ",
             paste(lagging, collapse = ", "),
             " -- pages report both the manifest pin and the live released version.")
-  .warn_lost_pages(c(tables, withdrawn$table))
+  .warn_lost_pages(c(tables, withdrawn$table, recipe_pages$table))
 }
 
 # A table that had a page on the live site and now has neither a page nor a

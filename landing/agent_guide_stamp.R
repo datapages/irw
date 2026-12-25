@@ -58,17 +58,30 @@ FAMILIES <- list(
            "item_response_warehouse_3", "item_response_warehouse_4",
            "item_response_warehouse_5", "item_response_warehouse_6",
            "item_response_warehouse_7", "item_response_warehouse_8",
-           "item_response_warehouse_9"),
+           "item_response_warehouse_9", "item_response_warehouse_10",
+           "item_response_warehouse_11", "item_response_warehouse_12",
+           "item_response_warehouse_13"),
   conj = c("irw_conjoint", "irw_conjoint_2"),
   rank = c("irw_rank", "irw_rank_2"),
   nom  = c("irw_nominal"),
   comp = c("irw_competitions"),
-  sim  = c("irw_simsyn"),
   # Published correlation/covariance matrices: summary statistics, not
   # responses, so they are listed but left out of the response-table total.
   cov  = c("irw_cov")
 )
 SUMMARY_FAMILIES <- c("cov")
+# Subsets of core that have their own `source` value and Redivis dataset but are
+# NOT a family. Ben's ruling on datapages/irw#386: six families (the five above
+# that hold responses, plus cov), and simulated/synthetic data are "all core
+# tables just simulated" -- they keep the core schema. They are counted, listed
+# indented under core in llms.txt, and known to the undeclared-dataset check
+# below, but never called a family.
+CORE_SUBSETS <- list(
+  sim = c("irw_simsyn")
+)
+# Everything listed and counted, in the order llms.txt shows it: core, then its
+# subsets, then the other families.
+LISTED <- c(FAMILIES["core"], CORE_SUBSETS, FAMILIES[names(FAMILIES) != "core"])
 # Datasets that hold no response data, so they are not a family and must not be
 # reported as an undeclared one. ARCHITECTURE.md section 2: "Auxiliary means
 # only these."
@@ -108,7 +121,7 @@ read_catalog <- function() {
 }
 
 counts <- tryCatch({
-  out <- vapply(FAMILIES, function(datasets) sum(vapply(datasets, count_tables, numeric(1))),
+  out <- vapply(LISTED, function(datasets) sum(vapply(datasets, count_tables, numeric(1))),
                 numeric(1))
   list(per_family = out,
        item_family = NA_integer_,
@@ -120,14 +133,14 @@ if (inherits(counts, "error")) fail(paste0("could not read the catalog (",
 # A live family nobody has written prose for. Checked by DATASET name against
 # the configured lists, so a new shard of a known family is fine and a new
 # family is not.
-known <- c(unlist(FAMILIES, use.names = FALSE), AUXILIARY)
+known <- c(unlist(LISTED, use.names = FALSE), AUXILIARY)
 live <- tryCatch(read_catalog(), error = function(e) character(0))
 undeclared <- setdiff(live, known)
 if (length(undeclared) > 0) {
   fail(paste0("the catalog holds ", length(undeclared),
               " IRW dataset(s) this file does not describe: ",
               paste(undeclared, collapse = ", "),
-              ". Add the family to FAMILIES and to the prose of ",
+              ". Add the family to FAMILIES (or a subset of core to CORE_SUBSETS) and to the prose of ",
               paste(targets, collapse = ", "),
               " -- or to AUXILIARY if it holds no response data. ",
               "An assistant that has never heard of a family will apply the ",
@@ -151,7 +164,7 @@ fmt <- function(n) formatC(n, format = "d", big.mark = ",")
 # So the claims are checked against the published wheel's `__all__`, not against
 # the repository and not against anyone's memory. A name this file says is
 # missing and the release exports is a hard error in CI.
-PY_ABSENT <- c("tags", "predict", "simu_diff")
+PY_ABSENT <- c("tags", "predict")
 
 pypi_exports <- function() {
   info <- fromJSON("https://pypi.org/pypi/irw/json", simplifyVector = FALSE)
@@ -200,12 +213,19 @@ values <- list(
   item_family = if (is.na(item_family)) NULL else fmt(item_family)
 )
 
+# A subset of core is indented under core (LISTED puts it right after) and says
+# so; the column widths still line up.
+family_line <- function(key, n) {
+  if (key %in% names(CORE_SUBSETS)) {
+    return(sprintf("    %-4s %6s  source=\"%s\"   subset of core, not a family", key, n, key))
+  }
+  sprintf("  %-6s %6s  %s", key, n,
+          if (key == "core") "(default)   id/item/resp, everything above"
+          else paste0("source=\"", key, "\""))
+}
 family_block <- paste0(
   "<!-- families:start -->\n",
-  paste0(sprintf("  %-6s %6s  %s", names(FAMILIES), fmt(counts$per_family),
-                 ifelse(names(FAMILIES) == "core", "(default)   id/item/resp, everything above",
-                        paste0("source=\"", names(FAMILIES), "\""))),
-         collapse = "\n"),
+  paste0(mapply(family_line, names(LISTED), fmt(counts$per_family)), collapse = "\n"),
   "\n<!-- families:end -->")
 
 pypkg_block <- paste0(
@@ -214,6 +234,11 @@ pypkg_block <- paste0(
   ", read from the released wheel.\n",
   "<!-- pypkg:end -->")
 
+# The "irw_meta vNN.N" in this line is also read back from the LIVE llms.txt by
+# the `decide` job in .github/workflows/quarto_publish.yaml, to tell whether a
+# newer irw_meta has been released since the site was built
+# (datapages/irw#404). Reword it and decide stops seeing releases: it logs a
+# warning and falls back to watching main alone. Change both together.
 asof_block <- paste0(
   "<!-- asof:start -->\n",
   "AS OF: ", format(Sys.Date()), " · irw_meta ", counts$version, "\n",

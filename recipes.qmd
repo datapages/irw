@@ -1,0 +1,209 @@
+---
+title: "Build-it-yourself tables"
+subtitle: "IRW-format tables from sources we can point to but not repost"
+---
+
+```{r}
+#| label: load-manifest
+#| include: false
+
+library(htmltools)
+
+# The manifest is a tracked file in ben-domingue/irw (recipes/manifest.csv):
+# one row per table, with its source, what a user needs, and the fingerprint
+# of the finished table. It holds no data. Read at render time, like
+# data_notes.qmd.
+MANIFEST_URL <- paste0("https://raw.githubusercontent.com/ben-domingue/irw/main/",
+                       "recipes/manifest.csv")
+RECIPE_BASE  <- "https://github.com/ben-domingue/irw/blob/main/recipes/"
+
+read_manifest <- function(src) {
+  tryCatch(utils::read.csv(src, stringsAsFactors = FALSE, colClasses = "character",
+                           encoding = "UTF-8"),
+           error = function(e) NULL, warning = function(w) NULL)
+}
+m <- read_manifest(url(MANIFEST_URL))
+
+# Which collections each recipe table is in (ben-domingue/irw#3956). Needs irw
+# with `recipes =` (Rpkg#258); without it, or without Redivis access, the page
+# just omits the line.
+coll_of <- tryCatch({
+  if (!"recipes" %in% names(formals(irw::irw_collection_members))) NULL else {
+    cm <- irw::irw_collection_members(recipes = TRUE)
+    cm <- cm[cm$availability == "recipe", ]
+    tapply(cm$collection, tolower(cm$table), function(x) paste(sort(unique(x)), collapse = ", "))
+  }
+}, error = function(e) NULL)
+
+fmt <- function(x) format(as.numeric(x), big.mark = ",", scientific = FALSE, trim = TRUE)
+```
+
+Some datasets are free to download but come with terms that stop IRW from
+reposting them. Some have no licence at all, which means we can link to them
+but not redistribute a copy. Others need a free account and agreement to terms
+that forbid redistribution. For these, IRW publishes a **recipe** instead of
+the table: a short R script that takes the file you download from the source
+and builds the same IRW-format table we use.
+
+A recipe never contains data. It contains code and a **fingerprint** of the
+finished table (its row, person and item counts and a SHA-256 hash). When you
+run it, it checks two things and tells you the result:
+
+1. that the file you downloaded is the same version we processed, and
+2. that the table it built is identical, value for value, to IRW's.
+
+If the source updates its files, the recipe still runs but warns you that the
+result differs from ours.
+
+Every recipe builds the table to the current [IRW standard](standard.qmd), so
+the output can be used with the same tools as any other IRW table.
+
+## Running a recipe
+
+```{r}
+#| label: summary
+#| results: asis
+#| echo: false
+
+if (is.null(m)) {
+  cat("::: {.callout-warning}\nThe recipe list could not be loaded when this page was built.\n:::\n")
+} else {
+  n_open <- length(unique(m$recipe[m$access == "open"]))
+  n_reg  <- length(unique(m$recipe[m$access != "open"]))
+  cat(sprintf(paste0(
+    "There are %d recipes building %d tables (%s responses in all). ",
+    "%d download their source automatically; %d %s a free account at the source."),
+    length(unique(m$recipe)), nrow(m), fmt(sum(as.numeric(m$n_responses))),
+    n_open, n_reg, if (n_reg == 1) "needs" else "need"), "\n")
+}
+```
+
+The quickest way is the R package. `irw_build()` fetches the recipe, runs it on
+your machine and returns the table, already checked against IRW's copy:
+
+```r
+library(irw)
+irw_recipes()                       # every table you can build
+irw_recipe_info("gss_wordsum")      # where the data come from, what you need
+wordsum <- irw_build("gss_wordsum") # build it and check it
+attr(wordsum, "irw_recipe")$verified
+```
+
+For a source that needs a free account, download the file yourself (the
+table's entry below says which one) and pass its path:
+
+```r
+pvq <- irw_build("ess11_pvq21", raw = "ESS11e04_3.zip")
+```
+
+`irw_build()` builds every table from that source at once; the others are
+written as CSV files to the same folder. `irw_verify(name, x)` checks a table
+you built earlier. These functions are in the development version of the
+package until its next CRAN release:
+`remotes::install_github("itemresponsewarehouse/Rpkg")`. Recipes that read
+SPSS, Stata or SAS files also need `haven`.
+
+You can also run a recipe without the package. Download the recipe folder from
+[GitHub](https://github.com/ben-domingue/irw/tree/main/recipes) and run the
+script for your source, for example `Rscript gss.R`. It writes the tables as
+CSV files in the same folder and prints the result of both checks; a recipe
+whose source needs an account says in its first lines what to download and
+where to put it. Run this way, recipes need R 4.5 or later (or the `digest`
+package).
+
+## The tables
+
+```{=html}
+<input type="text" id="recipeSearch" placeholder="Search tables or sources..."
+       oninput="filterRecipes()"
+       style="width: 100%; padding: 10px; margin-bottom: 10px; font-size: 16px;">
+<script>
+function filterRecipes() {
+  const f = document.getElementById('recipeSearch').value.toLowerCase().trim();
+  document.querySelectorAll('#recipe-list .entry').forEach(e => {
+    e.style.display = (f === '' || e.textContent.toLowerCase().includes(f)) ? '' : 'none';
+  });
+}
+</script>
+<style>
+.access-chip { font-size: 0.7rem; font-weight: 600; padding: 0.05rem 0.45rem;
+  border-radius: 3px; margin-left: 0.4rem; vertical-align: middle; }
+.access-open { background: #e6f4ea; color: #1e6b34; }
+.access-registration { background: #fff4e5; color: #8a5300; }
+.recipe-tables { width: auto; font-size: 0.82rem; margin: 0.4rem 0 0.6rem; }
+.recipe-tables td, .recipe-tables th { padding: 2px 8px 2px 0; vertical-align: top; }
+.recipe-tables td.num, .recipe-tables th.num { text-align: right; font-variant-numeric: tabular-nums; padding-left: 1.5rem; }
+.recipe-hash { font-family: var(--bs-font-monospace, monospace); font-size: 0.72rem;
+  color: #6c757d; word-break: break-all; }
+</style>
+```
+
+```{r}
+#| label: recipe-list
+#| results: asis
+#| echo: false
+
+if (!is.null(m)) {
+  cat('<div id="recipe-list" class="entry-list">\n')
+  for (r in unique(m$recipe)) {
+    k <- m[m$recipe == r, ]
+    s <- k[1, ]
+    chip <- if (s$access == "open")
+      '<span class="access-chip access-open">downloads automatically</span>' else
+      '<span class="access-chip access-registration">free account needed</span>'
+    # A table whose manifest row has a description has its own page under
+    # /tables/ (landing/emit_landing_pages.R, #514); link the name to it.
+    has_page <- if ("description" %in% names(k)) !is.na(k$description) & nzchar(trimws(k$description)) else rep(FALSE, nrow(k))
+    name_cell <- ifelse(has_page,
+      sprintf('<a href="/tables/%s/"><code>%s</code></a>', htmlEscape(tolower(k$table)), htmlEscape(k$table)),
+      sprintf('<code>%s</code>', htmlEscape(k$table)))
+    rows <- paste0(sprintf(
+      '<tr id="t-%s"><td>%s</td><td class="num">%s</td><td class="num">%s</td><td class="num">%s</td></tr>',
+      htmlEscape(tolower(k$table)), name_cell, fmt(k$n_participants), fmt(k$n_items), fmt(k$n_responses)),
+      collapse = "")
+    colls <- if (is.null(coll_of)) character(0) else
+      stats::na.omit(sprintf("<code>%s</code>: %s", htmlEscape(k$table), coll_of[tolower(k$table)])[!is.na(coll_of[tolower(k$table)])])
+    coll_line <- if (length(colls)) sprintf(
+      '<p><strong>In <a href="collections.html">collections</a>:</strong> %s</p>', paste(colls, collapse = "; ")) else ""
+    hashes <- paste0(sprintf('<div class="recipe-hash">%s&nbsp; %s</div>',
+                             k$sha256, htmlEscape(k$table)), collapse = "")
+    build_call <- if (s$access == "open") sprintf('irw_build("%s")', k$table[1]) else
+      sprintf('irw_build("%s", raw = "<your download>")', k$table[1])
+    teaser <- if (nrow(k) == 1) htmlEscape(k$table) else
+      sprintf("%d tables: %s", nrow(k), htmlEscape(paste(k$table, collapse = ", ")))
+    cat(sprintf(paste0(
+      '<details class="entry"><summary>',
+      '<span class="entry-title">%s%s</span>',
+      '<span class="entry-teaser">%s</span>',
+      '<span class="entry-meta">%s responses</span></summary>',
+      '<div class="entry-body">',
+      '<p><strong>Source:</strong> <a href="%s">%s</a> &middot; not hosted because: %s</p>',
+      '<p><strong>You need:</strong> %s</p>',
+      '<table class="recipe-tables"><thead><tr><th>Table</th><th class="num">People</th><th class="num">Items</th><th class="num">Responses</th></tr></thead><tbody>%s</tbody></table>%s',
+      '<p><strong>Build in R:</strong> <code>%s</code></p>',
+      '<p><strong>Recipe:</strong> <a href="%s%s"><code>%s</code></a> &middot; last verified %s</p>',
+      '<details><summary class="entry-cite">Fingerprints (SHA-256 of the canonical CSV)</summary>%s</details>',
+      '</div></details>\n'),
+      htmlEscape(s$source_title), chip, teaser, fmt(sum(as.numeric(k$n_responses))),
+      htmlEscape(s$source_url), htmlEscape(s$source_url), htmlEscape(s$why_not_hosted),
+      htmlEscape(s$you_need), rows, coll_line,
+      htmlEscape(build_call, attribute = TRUE),
+      RECIPE_BASE, htmlEscape(r), htmlEscape(r), htmlEscape(s$verified), hashes))
+  }
+  cat('</div>\n')
+}
+```
+
+## Questions
+
+**Why not just host these?** Because we do not have licence permission to redistribute them. A dataset with no licence is, by default, not ours to redistribute, and many large surveys make users agree not to share the files. A recipe lets you reach the same table while the source stays the only place the data come from, and keeps you in a direct relationship with the source's terms.
+
+**Can I get these with `irw_fetch()`?** No. They are not in the hosted
+dataset, so `irw_fetch()` cannot download them; it stops and points you to
+`irw_build()`, which builds the table on your machine instead. The Python
+package cannot build them (the recipes are R), but from irw 0.9.0
+`irw.verify(name, "table.csv")` checks a table you built in R.
+
+**Something didn't match.** The most common cause is that the source has
+released a new version of its file. The recipe says which check failed. Please
+[tell us](contact.qmd) so we can update the recipe.
