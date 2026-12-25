@@ -90,6 +90,24 @@ FAMILY_SHARD_REFS <- unlist(unname(FAMILY_SHARDS))
 PAGE_REF <- c(SHARD_REF, setNames(NONCORE$ref, NONCORE$dataset),
               FAMILY_SHARD_REFS[setdiff(names(FAMILY_SHARD_REFS), NONCORE$dataset)])
 
+# Run a Redivis read, waiting and trying again when Redivis answers 429 (too many
+# requests). The client retries a 503 but not a 429, and the landing step makes
+# one list_variables() call per non-core table, thousands in a row: on 2026-12-25
+# a single 429 ended a 46-minute render. Any other error is raised at once, and a
+# 429 that outlasts every wait (about 8 minutes) is raised too.
+RETRY_WAITS <- c(15, 30, 60, 120, 240)
+redivis_retry <- function(f, waits = RETRY_WAITS, sleep = Sys.sleep) {
+  for (w in c(waits, NA)) {
+    r <- tryCatch(list(value = f()), error = function(e) {
+      if (is.na(w) || !grepl("[429 ", conditionMessage(e), fixed = TRUE)) stop(e)
+      NULL
+    })
+    if (!is.null(r)) return(r$value)
+    message("[landing] Redivis rate limit (429); waiting ", w, "s")
+    sleep(w)
+  }
+}
+
 # The dictionary Sheets are hand-edited, so "missing" arrives in several spellings:
 # a real NA, an empty cell, or the literal text "NA" / "N/A" / "NULL". All of them
 # must count as absent, or they end up rendered as facts -- an early run emitted

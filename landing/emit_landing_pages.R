@@ -330,7 +330,8 @@ clean_doi <- function(x) {
   list(exact = exact, family = family)
 }
 
-as_df <- function(tbl) as.data.frame(tbl$to_tibble(), stringsAsFactors = FALSE)
+as_df <- function(tbl) as.data.frame(redivis_retry(function() tbl$to_tibble()),
+                                     stringsAsFactors = FALSE)
 
 # rbind for frames whose columns differ (the non-core metadata tables each carry
 # their own subset of the core columns); a missing column is NA.
@@ -1899,7 +1900,7 @@ main <- function() {
   # and the v20.0 cut on 2026-09-04 minted a new id for all thirteen tables at
   # once. Every pinned id in this repo stopped resolving that morning.
   meta_ds  <- redivis$user("datapages")$dataset("irw_meta:bdxt")
-  meta_ver <- meta_ds$get()$properties$version$tag
+  meta_ver <- redivis_retry(function() meta_ds$get())$properties$version$tag
   md    <- as_df(meta_ds$table("metadata"))
   bib   <- as_df(meta_ds$table("biblio"))
   tg    <- as_df(meta_ds$table("tags"))
@@ -1909,7 +1910,8 @@ main <- function() {
   # for conj, outcomes) tables in irw_meta, with no `dataset` column of their own.
   outc <- data.frame(table = character(0), outcome = character(0), stringsAsFactors = FALSE)
   covgrp <- data.frame(table = character(0), group = character(0), stringsAsFactors = FALSE)
-  meta_tabs <- vapply(meta_ds$list_tables(), function(t) t$name, character(1))
+  meta_tabs <- vapply(redivis_retry(function() meta_ds$list_tables()),
+                      function(t) t$name, character(1))
   for (i in seq_len(nrow(NONCORE))) {
     pf <- NONCORE$prefix[i]
     # An optional family (page_rules.R) whose metadata is not in irw_meta yet
@@ -1969,10 +1971,10 @@ main <- function() {
   shard_info <- list(); listed <- list()
   for (shard in names(PAGE_REF)) {
     ds <- redivis$user("datapages")$dataset(PAGE_REF[[shard]])
-    p <- ds$get()$properties
+    p <- redivis_retry(function() ds$get())$properties
     shard_info[[shard]] <- list(version = p$version$tag %||% "", doi = p$doi %||% "",
                                 url = p$url %||% "")
-    tabs <- ds$list_tables()
+    tabs <- redivis_retry(function() ds$list_tables())
     listed[[shard]] <- data.frame(
       .k    = tolower(vapply(tabs, function(t) t$name, character(1))),
       url   = vapply(tabs, function(t) t$properties$url %||% "", character(1)),
@@ -1981,10 +1983,11 @@ main <- function() {
       stringsAsFactors = FALSE)
     # Core tables' columns come from irw_meta's `variables`; the non-core
     # metadata tables have none, so their columns are read from Redivis, one call
-    # per table (about a hundred in all).
+    # per table (thousands in all, hence redivis_retry).
     if (shard %in% c(NONCORE$dataset, names(FAMILY_SHARD_REFS))) {
       listed[[shard]]$vars <- vapply(tabs, function(t)
-        paste(sort(vapply(t$list_variables(), function(v) v$name, character(1))),
+        paste(sort(vapply(redivis_retry(function() t$list_variables()),
+                          function(v) v$name, character(1))),
               collapse = ","), character(1))
     }
     message("[landing] ", shard, " ", shard_info[[shard]]$version, ": ",
