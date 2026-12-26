@@ -60,7 +60,7 @@ FAMILIES <- list(
            "item_response_warehouse_7", "item_response_warehouse_8",
            "item_response_warehouse_9", "item_response_warehouse_10",
            "item_response_warehouse_11", "item_response_warehouse_12",
-           "item_response_warehouse_13"),
+           "item_response_warehouse_13", "item_response_warehouse_14"),
   conj = c("irw_conjoint", "irw_conjoint_2"),
   rank = c("irw_rank", "irw_rank_2"),
   nom  = c("irw_nominal"),
