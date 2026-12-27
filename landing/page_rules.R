@@ -47,7 +47,8 @@ SHARD_REF <- c(
   item_response_warehouse_12 = "item_response_warehouse_12:ac1e",
   item_response_warehouse_13 = "item_response_warehouse_13:f79t",
   item_response_warehouse_14 = "item_response_warehouse_14:5zgg",
-  item_response_warehouse_15 = "item_response_warehouse_15:72gb"
+  item_response_warehouse_15 = "item_response_warehouse_15:72gb",
+  item_response_warehouse_16 = "item_response_warehouse_16:cnee"
 )
 
 # The non-core sources get pages too (ben-domingue/irw#2453, decided 2026-09-26).
