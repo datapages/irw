@@ -26,7 +26,7 @@ failed <- names(res)[vapply(res, function(r) !is.null(r$failed), TRUE)]
 if (length(failed)) stop("failed fits: ", paste(failed, collapse = ", "))
 fitted <- res[vapply(res, function(r) !is.null(r$gain_pl_vs_uniform), TRUE)]
 
-family <- c(irv = "Elections", stv = "Elections", sequential = "Elections",
+family <- c(irv = "Elections", stv = "Elections", sequential = "Elections", bottoms_up = "Elections",
             condorcet = "Debian votes", jury = "Juries", survey = "Surveys")
 
 summary <- do.call(rbind, lapply(names(fitted), function(t) {
