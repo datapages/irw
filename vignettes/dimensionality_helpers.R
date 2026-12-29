@@ -16,6 +16,11 @@ MIN_ID_DENSITY    <- 0.1     # respondents answering fewer than this share of it
 MIN_PAIR_N        <- 100     # respondents every pair of items must share
 MAX_CONFLICT      <- 0.05    # share of person-item cells with contradictory repeats a table may have
 RATIO_CUTOFF      <- 4       # reference line, not a rule
+MAX_TABLES        <- 1000    # tables analysed: one from each of this many studies
+
+# Shown on the page as known cases. Always fitted, but counted in the summaries
+# only if they were drawn.
+EXAMPLES <- c("psychtools_bfi", "4thgrade_math_sirt")
 
 seed_of <- function(name) {
   strtoi(substr(digest::digest(enc2utf8(name), algo = "sha256", serialize = FALSE), 1, 7), 16L)
@@ -87,6 +92,7 @@ diagnose <- function(m, name) {
     return(skip("items_rarely_answered_together",
                 sprintf("some item pair has only %d shared respondents", as.integer(min_pair))))
   k   <- length(unique(m[!is.na(m)]))
+  if (k == 2) m[] <- as.numeric(m == max(m, na.rm = TRUE))   # tetrachoric() wants 0/1, whatever the coding
   err <- ""
   try_cor <- function(expr) tryCatch(suppressWarnings(suppressMessages(expr)),
                                      error = function(e) { err <<- conditionMessage(e); NULL })
@@ -117,4 +123,54 @@ diagnose <- function(m, name) {
                  ratio_12 = ev[1] / ev[2], prop_var_1 = ev[1] / sum(ev),
                  nfact_suggested = if (is.null(pa)) NA_integer_ else as.integer(pa$nfact)),
     eigenvalues = ev, cormat = R)
+}
+
+# Fetch tables at one IRW version and save their matrices in `cache`. `d` has
+# columns table, has_wave and n_responses. Tables already saved are left alone.
+fetch_one <- function(name, has_wave, cache, version, max_n) {
+  # future empties a worker's workspace between tables, but not its options.
+  if (!exists("build_matrix")) source("vignettes/dimensionality_helpers.R", local = globalenv())
+  suppressPackageStartupMessages(library(irw))
+  if (is.null(getOption("dim.pinned"))) {
+    suppressMessages(irw_use_version(version, quiet = TRUE)); options(dim.pinned = TRUE)
+  }
+  t0 <- Sys.time(); msg <- ""
+  cols <- c("id", "item", "resp", if (has_wave) "wave")
+  on.exit(setTimeLimit())
+  for (attempt in 1:4) {
+    setTimeLimit(elapsed = 600)   # a stalled connection counts as a failed attempt
+    df <- tryCatch(suppressWarnings(suppressMessages(irw_fetch(name, columns = cols))),
+                   error = function(e) { msg <<- conditionMessage(e); NULL })
+    setTimeLimit()
+    if (!is.null(df) && nrow(df) > 0) break
+    Sys.sleep(5 * attempt)
+  }
+  if (is.null(df) || !nrow(df)) return(data.frame(table = name, ok = FALSE, sec = NA, note = msg))
+  t1 <- Sys.time()
+  res <- tryCatch(build_matrix(df, name, max_n), error = function(e) skip("reshape_failed", conditionMessage(e)))
+  f <- file.path(cache, paste0(name, ".rds"))
+  saveRDS(res, paste0(f, ".part")); file.rename(paste0(f, ".part"), f)
+  data.frame(table = name, ok = TRUE, sec = as.numeric(difftime(t1, t0, units = "secs")),
+             note = if (is_skip(res)) res$reason else "")
+}
+
+fetch_tables <- function(d, cache, version, workers = 4, max_n = MAX_N) {
+  d <- d[!file.exists(file.path(cache, paste0(d$table, ".rds"))), ]
+  message(nrow(d), " tables to fetch")
+  if (!nrow(d)) return(invisible(NULL))
+  BIG <- 2e6   # responses; larger tables are fetched one at a time
+  small <- d[d$n_responses <= BIG, ]
+  big   <- d[d$n_responses > BIG, ]; big <- big[order(big$n_responses), ]
+  future::plan(future::multisession, workers = workers)
+  log <- if (nrow(small)) rbindlist(furrr::future_pmap(list(small$table, small$has_wave), fetch_one,
+    cache = cache, version = version, max_n = max_n,
+    .options = furrr::furrr_options(seed = NULL, scheduling = Inf, globals = FALSE)))
+  future::plan(future::sequential)
+  for (i in seq_len(nrow(big))) {
+    log <- rbind(log, fetch_one(big$table[i], big$has_wave[i], cache, version, max_n)); gc()
+  }
+  f <- file.path(cache, "_fetch_log.csv")
+  fwrite(log, f, append = file.exists(f))
+  message(sum(log$ok), " fetched, ", sum(!log$ok), " failed (rerun to retry them)")
+  invisible(log)
 }

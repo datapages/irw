@@ -36,7 +36,8 @@ bib_file <- file.path(out_dir, "references.bib")
 cand <- read.csv(file.path(out_dir, "candidate_tables.csv"))
 args <- commandArgs(trailingOnly = TRUE)
 only <- length(args) > 0
-if (only) cand <- cand[cand$table %in% readLines(args[1]), ]
+n_eligible <- nrow(cand); n_eligible_studies <- length(unique(cand$study))
+cand <- if (only) cand[cand$table %in% readLines(args[1]), ] else cand[cand$selected | cand$table %in% EXAMPLES, ]
 
 # ==============================================================================
 # 1. Fit, writing each result to disk as it completes. Rerunning picks up only
@@ -75,10 +76,13 @@ if (only) quit(save = "no")   # a sample run stops short of the combined results
 # 2. Combine
 # ==============================================================================
 
-res <- map(set_names(cand$table), function(tbl) {
+read_fit <- function(tbl) {
   f <- file.path(fits_dir, paste0(tbl, ".rds"))
   if (file.exists(f)) readRDS(f) else skip("not_fetched")
-})
+}
+examples <- map(set_names(EXAMPLES), read_fit)
+cand <- cand[cand$selected, ]
+res  <- map(set_names(cand$table), read_fit)
 bad <- map_lgl(res, is_skip)
 
 skipped <- tibble(table = cand$table[bad], reason = map_chr(res[bad], "reason"),
@@ -98,8 +102,11 @@ saveRDS(
     summary          = all_summary,
     eigenvalues      = map(res[!bad], "eigenvalues"),
     candidate_tables = cand$table,
+    examples         = examples,
     skipped          = skipped,
-    n_all_candidates = nrow(cand),
+    n_all_candidates = nrow(cand),        # tables drawn
+    n_eligible       = n_eligible,        # tables they were drawn from
+    n_eligible_studies = n_eligible_studies,
     irw_version      = cand$irw_version[1],
     ratio_cutoff     = RATIO_CUTOFF,
     date_run         = Sys.Date(),
@@ -117,7 +124,7 @@ saveRDS(
 # ==============================================================================
 
 tryCatch(
-  irw::irw_save_bibtex(unique(all_summary$table), output_file = bib_file),
+  irw::irw_save_bibtex(union(all_summary$table, EXAMPLES), output_file = bib_file),
   error = function(e) message("  bibtex generation failed: ", conditionMessage(e))
 )
 

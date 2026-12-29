@@ -3,8 +3,8 @@ title: "Dimensionality Across IRW: How Often Does Unidimensionality Hold?"
 description: |
   Every unidimensional IRT model used elsewhere on this site -- 1PL, 2PL,
   the IMV comparisons -- assumes item responses are explained by a single
-  latent trait. We compute item correlation matrices for every eligible
-  IRW table and run two classic exploratory diagnostics, the eigenvalue
+  latent trait. We compute item correlation matrices for a random sample of
+  1,000 IRW tables, one per study, and run two classic exploratory diagnostics, the eigenvalue
   ratio and parallel analysis, to see how often that assumption actually
   holds and whether it varies by construct type.
 date: today
@@ -53,9 +53,11 @@ if (cache_ok) {
   eigenvalues_list <- .cache$eigenvalues %||% list()
   candidate_tables <- .cache$candidate_tables
   date_run         <- .cache$date_run
-  is_pilot         <- isTRUE(.cache$pilot)
   ratio_cutoff     <- .cache$ratio_cutoff %||% 4
-  r_all_candidates <- .cache$n_all_candidates %||% length(candidate_tables)
+  examples         <- .cache$examples
+  skipped_df       <- .cache$skipped
+  r_eligible       <- .cache$n_eligible
+  r_studies        <- .cache$n_eligible_studies
   r_n_tables_run   <- length(candidate_tables)
 } else {
   summary_df <- tibble(
@@ -68,12 +70,13 @@ if (cache_ok) {
   eigenvalues_list <- list()
   candidate_tables <- character()
   date_run         <- Sys.Date()
-  is_pilot         <- FALSE
   ratio_cutoff     <- 4
-  r_all_candidates <- 0L
+  examples <- list(); skipped_df <- tibble(table = character(), reason = character())
+  r_eligible <- 0L; r_studies <- 0L
   r_n_tables_run   <- 0L
 }
 
+big <- function(x) format(x, big.mark = ",")
 knitr::opts_chunk$set(eval = cache_ok)
 ```
 
@@ -88,28 +91,6 @@ if (!cache_ok) cat(
   "**Cache not found** — figures and tables will not appear. Generate results ",
   "by running the compute script, then re-render:\n\n",
   "```r\nRscript vignettes/dimensionality_compute.R\n```\n",
-  ":::\n", sep = ""
-)
-```
-
-```{r}
-#| label: pilot-warning
-#| echo: false
-#| eval: true
-#| output: asis
-
-if (cache_ok && is_pilot) cat(
-  "::: {.callout-warning}\n",
-  "**Draft preview, partial run.** This render uses a partial sample of ",
-  r_n_tables_run, " tables out of ", r_all_candidates, " eligible tables ",
-  "(either a small hand-picked/random pilot, or a snapshot taken while the ",
-  "full batch was still running against Redivis), to validate the pipeline ",
-  "and page layout before the full batch finishes. All numbers here are ",
-  "real computed results -- not placeholders -- but treat the ",
-  "*distributions* as a small, noisy preview rather than a representative ",
-  "picture of dimensionality across the IRW. Re-run ",
-  "`dimensionality_compute.R` (with `PILOT <- FALSE` and the full batch ",
-  "complete) to scale up.\n",
   ":::\n", sep = ""
 )
 ```
@@ -163,72 +144,76 @@ any table flagged here.
 
 all_candidates <- irw_filter(
   n_items        = c(5, 40),
-  n_participants = c(200, Inf)
+  n_participants = c(200, Inf),
+  density        = c(0.5, Inf)   # irw_filter()'s default, written out
 )
 ```
 
 We cap items at 40 (and require at least 5) for compute reasons: tetrachoric
 and polychoric correlation matrices, and parallel analysis on top of them,
-both scale poorly as item count grows, and this needs to run across every
-eligible IRW table. `r r_all_candidates` tables met this criterion as of
-`r format(date_run, "%B %Y")`. The cap also bounds how multidimensional
-anything in this pass can look; the [merged-battery
-section](#merged-batteries) relaxes it to 150 items for a smaller, curated set
-of multi-instrument studies.
-`r if (is_pilot) "This page currently runs on a small pilot subset (see the warning above); a full pass analyzes all of them." else paste0("This pass analyzes all ", r_n_tables_run, " of them.")`
+both scale poorly as item count grows. The density filter asks that at least
+half of all person-by-item cells are filled. `r big(r_eligible)` tables from
+`r big(r_studies)` studies met these criteria in the version of the IRW stamped
+at the foot of this page.
+
+Those tables are unevenly spread: some studies contribute dozens. We therefore
+drew `r big(r_n_tables_run)` studies at random and took one random table from
+each, so that every table below comes from a different study. The draw depends
+only on the names of the studies and tables, and the full list, with the order
+of the draw, is in `dimensionality_data/candidate_tables.csv`.
+
+The item cap also bounds how multidimensional anything in this pass can look;
+the [merged-battery section](#merged-batteries) relaxes it to 150 items for a
+smaller, vetted set of multi-instrument studies.
 
 ### Per-table computation
 
-For each candidate table, `fit_dimensionality()`:
+For each table drawn, the scripts:
 
-1. Fetches the table and builds a wide response matrix (`irw_fetch()` +
-   `irw_long2resp()`), downsampling to at most 10,000 respondents and
-   dropping zero-variance items, mirroring the [2PL across
-   datasets](2pl_across_datasets.qmd) and [local
-   dependence](local_dependence.qmd) pipelines.
-2. Builds an item correlation matrix appropriate to the response type:
-   **tetrachoric** (`psych::tetrachoric()`) for binary items, **polychoric**
-   (`psych::polychoric()`) for 3-10 response categories, and a **Pearson**
-   fallback (logged explicitly) for anything outside that range — mostly
-   continuous slider items, which show up as tables with a large number of
-   distinct response values.
-3. Eigen-decomposes the correlation matrix and records the ratio of the
-   1st to 2nd eigenvalue and the proportion of total variance the 1st
-   eigenvalue explains.
-4. Runs parallel analysis (`psych::fa.parallel()`, factor extraction, no
-   plot) against a simulated random-data baseline, recording the suggested
-   number of factors. Wrapped in `tryCatch` — this can fail on small or
-   ill-conditioned matrices, in which case the table is logged and dropped
-   rather than crashing the batch.
-5. Records, per table: item/respondent counts, correlation method used,
-   eigenvalue ratio, proportion of variance on factor 1, parallel-analysis
-   suggested factor count, plus `construct_type` and `item_format` from
-   IRW's tags for the breakdown below.
+1. Fetch the table and build a person-by-item matrix. Where a table has several
+   waves we keep the one with the most responses. Respondents who answered
+   fewer than a tenth of the items are dropped, at most 10,000 respondents are
+   kept, and items everyone answered the same way are removed.
+2. Set aside tables that cannot support the analysis: those where more than 5%
+   of person-by-item cells hold repeats that contradict one another (usually
+   repeated trials or several raters), and those where some pair of items was
+   answered by fewer than 100 people in common (usually separate test forms or
+   follow-up questions).
+3. Build an item correlation matrix appropriate to the response type:
+   **tetrachoric** (`psych::tetrachoric()`) when the table has two response
+   values, **polychoric** (`psych::polychoric()`) for 3--10, and **Pearson**
+   for more than 10, which are mostly slider items, counts and scores.
+4. Take the eigenvalues, and record the ratio of the 1st to the 2nd and the
+   proportion of total variance the 1st one explains.
+5. Run parallel analysis (`psych::fa.parallel()`, factor extraction) against
+   simulated random data, and record the suggested number of factors.
 
 ```{r}
 #| label: fit-function
 #| eval: false
 
-fit_dimensionality <- function(table_name) {
-  resp   <- fetch_wide(table_name)  # irw_fetch() + irw_long2resp(), cleaned
-  cormat <- if (n_categories == 2) tetrachoric(resp)$rho
-            else if (n_categories <= 10) polychoric(resp, max.cat = 10)$rho
-            else cor(resp, use = "pairwise.complete.obs")
-  ev <- eigen(cormat, symmetric = TRUE, only.values = TRUE)$values
-  pa <- fa.parallel(cormat, n.obs = nrow(resp), fa = "fa", plot = FALSE)
-  # ... ratio_12 <- ev[1] / ev[2]; suggested factors <- pa$nfact ...
-}
+# The core of diagnose() in dimensionality_helpers.R
+R  <- if (n_categories == 2) tetrachoric(resp)$rho
+      else if (n_categories <= 10) polychoric(resp, max.cat = 10)$rho
+      else cor(resp, use = "pairwise.complete.obs")
+ev <- eigen(R, symmetric = TRUE, only.values = TRUE)$values
+pa <- fa.parallel(R, n.obs = nrow(resp), fa = "fa", plot = FALSE)
+c(ratio_12 = ev[1] / ev[2], nfact_suggested = pa$nfact)
 ```
 
-Of the `r r_n_tables_run` candidate tables in this pass, `r nrow(summary_df)`
-produced usable results (the rest were dropped for too few usable items or
-a correlation/eigendecomposition that failed outright).
+`psych`'s default continuity correction can fail when response categories are
+rarely used or differ across items. Following the package's own advice, we retry
+those tables with `correct = 0`; this was needed for
+`r sum(grepl("correct = 0", summary_df$cor_method))` tables.
 
-::: {.callout-note}
-To reproduce with current IRW holdings, re-run `dimensionality_compute.R`
-and commit the updated
-`dimensionality_data/dimensionality_results.rds`.
-:::
+`r nrow(summary_df)` of the `r big(r_n_tables_run)` tables produced results.
+Another `r nrow(skipped_df)` did not, and the reason for each is in
+`dimensionality_data/skipped_tables.csv`:
+`r sum(skipped_df$reason == "repeated_responses")` had contradictory repeats,
+`r sum(skipped_df$reason == "items_rarely_answered_together")` had items too few
+people answered together, and the remaining
+`r sum(!skipped_df$reason %in% c("repeated_responses", "items_rarely_answered_together"))`
+had no usable correlation matrix or too few items that varied.
 
 ## Results
 
@@ -236,7 +221,7 @@ and commit the updated
 
 ```{r}
 #| label: fig-ratio-hist
-#| fig-cap: "Ratio of the 1st to 2nd eigenvalue of the item correlation matrix, one table per bar. The dashed line marks a ratio of 4, near the top of the ~3-to-1-or-greater range sometimes read as a rough sign of approximate unidimensionality [@embretson2000item] -- treat it as a rule of thumb, not a hard rule."
+#| fig-cap: "Ratio of the 1st to 2nd eigenvalue of the item correlation matrix, counted over tables. The dashed line marks a ratio of 4, near the top of the ~3-to-1-or-greater range sometimes read as a rough sign of approximate unidimensionality [@embretson2000item] -- treat it as a rule of thumb, not a hard rule."
 #| fig-height: 4.5
 
 ggplot(summary_df, aes(x = pmin(ratio_12, 15))) +
@@ -261,6 +246,24 @@ analysis is much stricter: only `r pct_pa_unidim`% of tables
 (`r n_pa_unidim`) get a suggested factor count of exactly 1. That gap
 between the two diagnostics is itself the most interesting finding here —
 see [below](#two-diagnostics-one-disagreement).
+
+```{r}
+#| label: length-inline
+#| echo: false
+
+short <- summary_df$n_items < 10
+med_short <- median(summary_df$ratio_12[short]); med_long <- median(summary_df$ratio_12[!short])
+pa_short  <- round(100 * mean(summary_df$unidimensional_pa[short], na.rm = TRUE))
+pa_long   <- round(100 * mean(summary_df$unidimensional_pa[!short], na.rm = TRUE))
+```
+
+Length matters for both. Tables with fewer than 10 items (`r sum(short)` of
+them) have a median ratio of `r sprintf("%.1f", med_short)`, against
+`r sprintf("%.1f", med_long)` for longer ones, and parallel analysis suggests a single
+factor for `r pa_short`% of the short tables but only `r pa_long`% of the
+longer ones. Part of that is design, since short scales are often written to
+measure one thing, and part is that a handful of items leaves little room for a
+second factor to show.
 
 ### Does it vary by construct type?
 
@@ -312,23 +315,36 @@ summary_df %>%
   group_by(construct_type) %>%
   summarise(
     n_tables            = n(),
+    median_items         = median(n_items),
     median_ratio         = median(ratio_12),
     prop_ratio_above_cut = mean(ratio_12 > ratio_cutoff),
     median_nfact         = median(nfact_suggested, na.rm = TRUE),
     .groups = "drop"
   ) %>%
   arrange(desc(median_ratio)) %>%
-  knitr::kable(digits = 2, col.names = c("Construct type", "N tables", "Median ratio",
+  knitr::kable(digits = 2, col.names = c("Construct type", "N tables", "Median items", "Median ratio",
                                           "Prop. ratio > cutoff", "Median PA factors"))
 ```
 
-Read @fig-ratio-by-construct and @tbl-by-construct together: constructs
-built as a single narrow skill or trait tend to sit toward the high-ratio
-end, while constructs assembled from several named sub-facets (a
-multi-scale personality or psychopathology battery folded into one IRW
-table) tend to sit lower. Neither diagnostic is a clean binary split —
-there's substantial within-type spread — but the ranking across types is
-informative on its own.
+```{r}
+#| label: construct-inline
+#| echo: false
+
+by_type <- summary_df %>% filter(!is.na(construct_type)) %>% group_by(construct_type) %>%
+  summarise(n = n(), med = median(ratio_12), items = median(n_items), .groups = "drop") %>%
+  filter(n >= 20) %>% arrange(med)
+lo <- by_type[1, ]; hi <- by_type[nrow(by_type), ]
+```
+
+Among types with at least 20 tables, the median ratio runs from
+`r sprintf("%.1f", lo$med)` for `r lo$construct_type` to `r sprintf("%.1f", hi$med)` for
+`r hi$construct_type`. Personality tables sitting low is no surprise: many are
+inventories that hold several named traits in one table. The spread within each
+type is much larger than the gaps between medians, though, and types also differ
+in length, which moves the ratio on its own (see above). So a table's construct
+type says little about whether that particular table is close to unidimensional.
+`r sum(is.na(summary_df$construct_type))` tables have no construct tag yet and
+are left out of this breakdown.
 
 ### Every table, ranked
 
@@ -362,6 +378,9 @@ ggplotly(p, tooltip = "text") |>
 
 ### Sanity check: does the diagnostic recover a known answer?
 
+Two familiar tables serve as a check. They are shown whether or not they were
+drawn, and count towards the figures above only if they were.
+
 ```{r}
 #| label: fig-scree-sanity
 #| fig-cap: "Scree plots for a known multi-factor personality battery (left, psychtools_bfi -- 25 items, 5 named traits) and a single-construct math test (right, 4thgrade_math_sirt), for comparison. The dashed line at eigenvalue = 1 is a visual reference (the classic Kaiser criterion), not the decision rule used elsewhere in this vignette."
@@ -371,7 +390,7 @@ scree_tables <- c("psychtools_bfi" = "psychtools_bfi (Big Five personality, 5 kn
                    "4thgrade_math_sirt" = "4thgrade_math_sirt (single-construct math test)")
 
 scree_df <- bind_rows(lapply(names(scree_tables), function(tbl) {
-  ev <- eigenvalues_list[[tbl]]
+  ev <- examples[[tbl]]$eigenvalues
   if (is.null(ev)) return(NULL)
   tibble(table = scree_tables[[tbl]], component = seq_along(ev), eigenvalue = ev)
 }))
@@ -393,11 +412,11 @@ if (nrow(scree_df) > 0) {
 #| label: sanity-inline
 #| echo: false
 
-bfi_row  <- summary_df %>% filter(table == "psychtools_bfi")
-math_row <- summary_df %>% filter(table == "4thgrade_math_sirt")
+bfi_row  <- as_tibble(examples[["psychtools_bfi"]]$facts)
+math_row <- as_tibble(examples[["4thgrade_math_sirt"]]$facts)
 ```
 
-`r if (nrow(bfi_row) > 0) paste0("The Big Five inventory -- 5 named traits by construction -- has a 1st/2nd eigenvalue ratio of ", round(bfi_row$ratio_12, 2), " and parallel analysis suggests ", bfi_row$nfact_suggested, " factors: both diagnostics correctly flag it as clearly multidimensional.") else "psychtools_bfi is not present in this run."` `r if (nrow(math_row) > 0) paste0("The math test has a ratio of ", round(math_row$ratio_12, 2), ", well above the personality battery's -- the diagnostic moves in the expected direction even though (see below) parallel analysis alone still suggests more than one factor for it.") else ""`
+`r if (nrow(bfi_row) > 0) paste0("The Big Five inventory -- 5 named traits by construction -- has a 1st/2nd eigenvalue ratio of ", round(bfi_row$ratio_12, 2), " and parallel analysis suggests ", bfi_row$nfact_suggested, " factors: both diagnostics correctly flag it as clearly multidimensional.") else "psychtools_bfi is not present in this run."` `r if (nrow(math_row) > 0) paste0("The math test has a ratio of ", round(math_row$ratio_12, 2), ", well above the personality battery's -- the diagnostic moves in the expected direction even though (see below) parallel analysis suggests ", math_row$nfact_suggested, " factors for it.") else ""`
 
 ### What happens when we merge instruments? {#merged-batteries}
 
@@ -683,19 +702,23 @@ diagnostic.
 
 {{< include ../components/_data-version.qmd >}}
 
-Results were computed on `r format(date_run, "%B %d, %Y")`. To regenerate:
+Results were computed on `r format(date_run, "%B %d, %Y")` from IRW version
+`r .cache$irw_version`. Every random step is seeded from the table's name, so the
+same version gives the same results in any order and with any number of workers. To regenerate:
 
 ```r
-# 1. Re-run the compute scripts (from the project root)
-source("vignettes/dimensionality_compute.R")        # single-table pass
-source("vignettes/dimensionality_merge_compute.R")  # merged multi-instrument batteries
+# 1. Single tables (from the project root). The first script freezes the table
+#    list and the IRW version; skip it to repeat this page's run exactly.
+source("vignettes/dimensionality_candidates.R")
+source("vignettes/dimensionality_fetch.R")
+source("vignettes/dimensionality_compute.R")
 
-# 1a. Optional: re-discover merge groups against current IRW holdings.
-#     Writes candidate CSVs for review; the vetted groups are then frozen
-#     into MERGE_GROUPS in dimensionality_merge_compute.R.
+# 2. Merged batteries. The scout finds groups; a person then records keep or
+#    drop for each in dimensionality_data/merge_vetting.csv.
 source("vignettes/dimensionality_merge_scout.R")
+source("vignettes/dimensionality_merge_compute.R")
 
-# 2. Re-render this page
+# 3. Re-render this page
 quarto::quarto_render("vignettes/dimensionality.qmd")
 ```
 

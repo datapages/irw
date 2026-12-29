@@ -4,6 +4,11 @@
 # from. Every later script reads the file this writes, so the long run, a
 # resumed run and local_dependence all describe one corpus.
 #
+# Every eligible table is listed. The ones analysed (`selected`) are one table
+# from each of MAX_TABLES studies, so that a study with many tables counts once.
+# The draw is ordered by a hash of the names, which has nothing to do with the
+# data; raising MAX_TABLES keeps the tables already drawn and adds more.
+#
 # Output: dimensionality_data/candidate_tables.csv
 # Usage:  Rscript vignettes/dimensionality_candidates.R [irw_version]
 
@@ -33,5 +38,11 @@ out <- data.frame(irw_version = version, table = tables, study = study,
                   md[c("n_responses", "n_participants", "n_items", "n_categories", "density")],
                   has_wave = grepl("(^|[|]) *wave *([|]|$)", md$variables),
                   construct_type = tags$construct_type, item_format = tags$item_format)
+by_table <- order(vapply(out$table, seed_of, 1L), out$table, method = "radix")
+one_each <- by_table[!duplicated(out$study[by_table])]
+one_each <- one_each[order(vapply(paste0("study:", out$study[one_each]), seed_of, 1L), out$study[one_each], method = "radix")]
+out$draw_order <- NA_integer_
+out$draw_order[one_each] <- seq_along(one_each)
+out$selected <- !is.na(out$draw_order) & out$draw_order <= MAX_TABLES
 write.csv(out, "vignettes/dimensionality_data/candidate_tables.csv", row.names = FALSE)
-message(nrow(out), " candidate tables from ", length(unique(study)), " studies, IRW v", version)
+message(nrow(out), " candidate tables from ", length(unique(study)), " studies, IRW v", version, "; ", sum(out$selected), " selected")
