@@ -10,7 +10,7 @@ HERE = pathlib.Path(__file__).parent
 BUILD = HERE / "build"
 BUILD.mkdir(exist_ok=True)
 
-FAMILY = {"irv": "election", "stv": "election", "sequential": "election", "bottoms_up": "election",
+FAMILY = {"irv": "election", "stv": "election", "sequential": "election",
           "condorcet": "debian", "jury": "jury", "survey": "survey"}
 PANELS = [("election", "Ranked-choice elections", "IRV and STV contests: New South Wales, 35 US jurisdictions and a few French experimental votes"),
           ("debian", "Debian developer votes", "Condorcet ballots on project resolutions"),
