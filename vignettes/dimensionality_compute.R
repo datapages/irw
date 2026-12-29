@@ -7,7 +7,8 @@
 # eligible table, this fits a tetrachoric/polychoric correlation matrix
 # to the item responses and runs two classic exploratory diagnostics:
 # the ratio of the 1st to 2nd eigenvalue, and parallel analysis
-# (Horn, 1965) for a suggested number of factors.
+# (Horn, 1965) for a suggested number of factors, with shuffled copies of the
+# table as the comparison (see parallel_analysis() in dimensionality_helpers.R).
 #
 # Step 3, after dimensionality_candidates.R (which tables) and
 # dimensionality_fetch.R (their response matrices).
