@@ -21,6 +21,7 @@ The two skipped for several questions (`atsusaka_2024_alaska_rcv_survey`, `atsus
 | `make_bib.py` | `../rankings_shared_data/references.bib` |
 | `../rankings_shared_compute.R` | packs the results into the `.rds` the page reads |
 | `validate/independent.py` | a separate implementation, run on eight tables |
+| `requirements.txt` | Python package versions |
 | `capcheck.json` | ten capped tables refitted on all their ballots |
 | `compute_a.py`, `results_a.json`, `make_figs.py`, `build_page.py`, `DRAFT_RUN.md` | the earlier run and standalone draft, kept for the record. `compute_final.py` uses `results_a.json` only to balance its shards |
 
