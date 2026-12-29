@@ -206,7 +206,10 @@ OVERRIDES <- list(
   # poly_ladder's tables were fetched once, on 2026-12-17 and 12-18, and every
   # later pass (through 12-21, the cache's date_run) refit those saved copies,
   # so the first fetch day is the one that resolves its version.
-  "poly_ladder" = "2026-12-17"
+  "poly_ladder" = "2026-12-17",
+  # dimensionality read every table at v918, pinned with irw_use_version() on
+  # 2026-12-28; the merged batteries were fitted from those copies a day later.
+  "dimensionality" = "2026-12-28"
 )
 
 date_run_of <- function(rel_paths) {

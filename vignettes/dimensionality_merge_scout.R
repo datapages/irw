@@ -14,7 +14,7 @@
 # Stage 2 fetches the first N_DRAW groups in that order and checks that members
 # really share respondents and have separate items.
 #
-# A person then reads the groups with verdict "ok" and records keep or drop,
+# The groups with verdict "ok" are then read one by one and marked keep or drop,
 # with a reason, in merge_vetting.csv. dimensionality_merge_compute.R fits the
 # kept ones.
 #

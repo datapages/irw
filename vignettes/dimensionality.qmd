@@ -261,9 +261,9 @@ Length matters for both. Tables with fewer than 10 items (`r sum(short)` of
 them) have a median ratio of `r sprintf("%.1f", med_short)`, against
 `r sprintf("%.1f", med_long)` for longer ones, and parallel analysis suggests a single
 factor for `r pa_short`% of the short tables but only `r pa_long`% of the
-longer ones. Part of that is design, since short scales are often written to
-measure one thing, and part is that a handful of items leaves little room for a
-second factor to show.
+longer ones. Two things could be behind this: short scales are often written
+to measure one thing, and a handful of items leaves little room for a second
+factor to show. These data can't separate them.
 
 ### Does it vary by construct type?
 
@@ -338,8 +338,8 @@ lo <- by_type[1, ]; hi <- by_type[nrow(by_type), ]
 
 Among types with at least 20 tables, the median ratio runs from
 `r sprintf("%.1f", lo$med)` for `r lo$construct_type` to `r sprintf("%.1f", hi$med)` for
-`r hi$construct_type`. Personality tables sitting low is no surprise: many are
-inventories that hold several named traits in one table. The spread within each
+`r hi$construct_type`. Personality tables sitting low is no surprise, since
+personality inventories often hold several named traits in one table. The spread within each
 type is much larger than the gaps between medians, though, and types also differ
 in length, which moves the ratio on its own (see above). So a table's construct
 type says little about whether that particular table is close to unidimensional.
@@ -396,6 +396,7 @@ scree_df <- bind_rows(lapply(names(scree_tables), function(tbl) {
 }))
 
 if (nrow(scree_df) > 0) {
+  scree_df$table <- factor(scree_df$table, levels = unname(scree_tables))
   ggplot(scree_df, aes(x = component, y = eigenvalue)) +
     geom_hline(yintercept = 1, linetype = "dashed", colour = irw_grey) +
     geom_line(colour = irw_blue) +
@@ -434,6 +435,7 @@ if (merge_ok) {
   merge_items   <- .mcache$item_sources
   merge_date    <- .mcache$date_run
   merge_n_groups <- length(.mcache$merge_groups)
+  mc            <- .mcache$counts
 } else {
   merge_df <- tibble(
     anchor = character(), n_tables = integer(), n_items = integer(),
@@ -443,6 +445,7 @@ if (merge_ok) {
   )
   merge_cormats <- list(); merge_items <- list(); merge_date <- Sys.Date()
   merge_n_groups <- 0L
+  mc <- list(groups = 0L, eligible = 0L, drawn = 0L, passed = 0L, dropped_by_hand = 0L)
 }
 ```
 
@@ -471,29 +474,24 @@ reports consistency checks — equal N, shared respondent IDs, no item overlap �
 before proceeding. We don't call it at render time for two reasons: its
 confirmation prompt returns its default in a non-interactive session, so those
 checks would pass as messages rather than filters; and a live lookup would let
-the figures below drift as IRW's bibliography grows. Instead
-`dimensionality_merge_scout.R` reimplements the same grouping, applies the
-checks as *hard* filters, and freezes the survivors into
-`dimensionality_merge_compute.R`. Of 468 merge groups, 112 passed a metadata
-screen (3–12 member tables, identical N, 20–150 total items) and 107 survived
-verification against the fetched data — every member table sharing an identical
-respondent set with no overlapping items. Item overlap was the one substantive
-failure: five groups turned out to have the same instrument ingested twice
-under a single DOI.
+the figures below drift as the IRW grows. Instead
+`dimensionality_merge_scout.R` applies the same grouping with the checks as
+*hard* filters.
 
-Those checks are structural, though, and a group can pass all of them while
-still covering fewer distinct constructs than it has member tables — which
-would inflate the instrument-count axis in @fig-merge-nfact. A further pass
-over member names and the `construct_name` field of `irw_tags()` removed ten
-groups on three grounds: one instrument split into per-subscale tables (the
-seven `afaya_2020_*_knowledge` tables are all subscales of a single
-diabetes-knowledge questionnaire; the seven `ghanbari_2016_helma_*` tables are
-the named subscales of HELMA); a composite scale sitting beside its own
-components (`lorenz_2016_psycap` alongside hope, efficacy, resilience and
-optimism); and repeated administration or duplicate ingest (`okeke2025_*`
-measures three constructs both pre and post, and one study appears under two
-DOIs). The exclusions and their reasons are listed in `EXCLUDED_GROUPS` in
-`dimensionality_merge_compute.R`, leaving `r merge_n_groups` groups.
+Of `r big(mc$groups)` groups of tables that share a paper, `r big(mc$eligible)`
+passed a screen on metadata (3--12 member tables, identical N, 20--150 items in
+total). We drew `r mc$drawn` of those at random and checked them against the
+data: members must share at least 90% of their respondents, have no item names
+in common, and come from the same wave. `r mc$passed` passed.
+
+Those checks are structural, and a group can pass all of them while still
+covering fewer distinct constructs than it has member tables, which would
+inflate the instrument count in @fig-merge-nfact. So we also read through the
+members' names and descriptions and removed `r mc$dropped_by_hand` groups. Most
+were a single instrument split into one table per subscale, such as the six
+`shan_2020_*` tables, all parts of one acculturative stress scale. The decision
+and reason for every group are in `dimensionality_data/merge_vetting.csv`.
+That leaves `r merge_n_groups` groups.
 
 Each merged battery then goes through the *identical* pipeline used above:
 correlation matrix, eigen-decomposition, parallel analysis. Item names are
@@ -501,30 +499,31 @@ prefixed with their source table, and the matrix is restricted to respondents
 present in every member table. `r nrow(merge_df)` of the `r merge_n_groups`
 produced usable results.
 
-One wrinkle is specific to merging. Batteries routinely stack instruments with
-different scale lengths — a 5-point scale beside a 6-point one — which leaves
-sparse cells in the bivariate contingency tables and can drive
-`psych::polychoric()`'s default continuity correction into an unusable
-correlation matrix. Following psych's own advice in that situation, those cases
-are retried with `correct = 0`, which recovered
-`r sum(merge_df$cor_method == "polychoric (correct = 0)")` batteries that would
-otherwise have been dropped. This doesn't arise in the single-table pass, where
-one instrument means one response scale throughout.
+Batteries often stack instruments with different response scales, a 5-point
+scale beside a 6-point one, which is where `psych::polychoric()`'s default
+continuity correction is most likely to fail. The `correct = 0` retry described
+above was needed for `r sum(grepl("correct = 0", merge_df$cor_method))` of them.
 
 ```{r}
 #| label: fig-merge-vs-single
 #| eval: !expr merge_ok
-#| fig-cap: "Proportion of item-correlation variance carried by the first factor, for single IRW tables (the analysis above) and for merged multi-instrument batteries. Merging shifts the distribution decisively downward -- exactly as it should, and a useful check that the diagnostic is measuring what we think it is."
-#| fig-height: 4
+#| fig-cap: "Proportion of item-correlation variance carried by the first factor, for single IRW tables and for merged multi-instrument batteries. Top: everything. Bottom: only those with 20 to 40 items, where the two can be compared at similar length."
+#| fig-height: 6
 
 compare_df <- bind_rows(
-  transmute(summary_df, kind = "Single table", prop_var_1),
-  transmute(merge_df,   kind = "Merged battery", prop_var_1)
+  transmute(summary_df, kind = "Single table", prop_var_1, n_items),
+  transmute(merge_df,   kind = "Merged battery", prop_var_1, n_items)
 ) %>%
   mutate(kind = factor(kind, levels = c("Single table", "Merged battery")))
+compare_df <- bind_rows(
+  mutate(compare_df, set = "All lengths"),
+  mutate(filter(compare_df, n_items >= 20, n_items <= 40), set = "20 to 40 items")
+) %>%
+  mutate(set = factor(set, levels = c("All lengths", "20 to 40 items")))
 
 ggplot(compare_df, aes(x = prop_var_1, fill = kind)) +
   geom_density(alpha = 0.55, colour = NA) +
+  facet_wrap(~set, ncol = 1) +
   scale_fill_manual(values = c("Single table" = irw_grey, "Merged battery" = irw_blue)) +
   labs(x = "Proportion of variance on the 1st factor", y = "Density", fill = NULL) +
   theme(legend.position = "top")
@@ -541,20 +540,37 @@ med_ratio_single <- median(summary_df$ratio_12, na.rm = TRUE)
 med_ratio_merged <- median(merge_df$ratio_12, na.rm = TRUE)
 med_nfact_merged <- median(merge_df$nfact_suggested, na.rm = TRUE)
 merge_k_range    <- range(merge_df$n_tables)
+s_len <- filter(summary_df, n_items >= 20, n_items <= 40)
+m_len <- filter(merge_df,   n_items >= 20, n_items <= 40)
+rho <- function(a, b) sprintf("%.2f", cor(a, b, method = "spearman", use = "complete.obs"))
 ```
 
-The first factor carries a median of `r round(100 * med_single)`% of the
-variance in single tables but only `r round(100 * med_merged)`% in merged
-batteries, and the median eigenvalue ratio falls from
-`r round(med_ratio_single, 2)` to `r round(med_ratio_merged, 2)`. This is the
-high-dimensional end of the warehouse: real sessions in which respondents
-answered `r merge_k_range[1]`–`r merge_k_range[2]` distinct instruments, with a
-median parallel-analysis count of `r med_nfact_merged` factors.
+Taken as they come, merged batteries look more multidimensional. The first
+factor carries a median of `r round(100 * med_single)`% of the variance in
+single tables and `r round(100 * med_merged)`% in merged batteries, and the
+median eigenvalue ratio falls from `r sprintf("%.1f", med_ratio_single)` to
+`r sprintf("%.1f", med_ratio_merged)`. But the batteries are also much longer, with
+a median of `r median(merge_df$n_items)` items against
+`r median(summary_df$n_items)`, and longer tables tend to score lower on both
+measures.
+
+Compared at similar length, the difference disappears. Among the
+`r nrow(s_len)` single tables and `r nrow(m_len)` batteries with 20 to 40 items,
+the first factor carries a median of `r round(100 * median(s_len$prop_var_1))`%
+in single tables and `r round(100 * median(m_len$prop_var_1))`% in batteries, the
+median ratios are `r sprintf("%.1f", median(s_len$ratio_12))` and
+`r sprintf("%.1f", median(m_len$ratio_12))`, and the median parallel-analysis counts
+are `r median(s_len$nfact_suggested, na.rm = TRUE)` and
+`r median(m_len$nfact_suggested, na.rm = TRUE)`. On these diagnostics, several
+short instruments stacked together look much like one longer instrument. One
+possible reason is that a long single table is often itself a multi-scale
+inventory, while many batteries here are sets of short scales about a single
+topic, such as attitudes to one technology.
 
 ```{r}
 #| label: fig-merge-nfact
 #| eval: !expr merge_ok
-#| fig-cap: "Parallel-analysis factor count against the number of instruments stacked into each battery. The dashed line is 1:1. Instrument count is an index of how much was merged, not a ground-truth factor count -- some groups split one inventory into per-subscale tables, others repeat a construct pre/post -- so read the line as a rough reference, not a target."
+#| fig-cap: "Parallel-analysis factor count against the number of instruments stacked into each battery. The dashed line is 1:1. Instrument count is an index of how much was merged, not a ground-truth factor count, so read the line as a rough reference, not a target."
 #| fig-height: 4.5
 
 p <- merge_df %>%
@@ -569,24 +585,27 @@ p <- merge_df %>%
   ggplot(aes(x = n_tables, y = nfact_suggested, text = tooltip)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = irw_red) +
   geom_jitter(width = 0.15, height = 0.15, colour = irw_blue, alpha = 0.6, size = 1.8) +
+  scale_x_continuous(breaks = seq(3, 12, 3)) +
   labs(x = "Number of instruments merged", y = "Parallel-analysis factor count")
 
 ggplotly(p, tooltip = "text")
 ```
 
-Two things are worth reading off @fig-merge-nfact. Parallel analysis does track
-instrument count — merged batteries land far above the single-factor solutions
-common in the single-table pass — but it scatters widely around the 1:1 line
-rather than recovering it, and the over-extraction discussed
-[below](#two-diagnostics-one-disagreement) means points above the line are
-expected. Points well *below* the line are the more interesting ones: batteries
-where several nominally distinct instruments collapse into fewer empirical
-dimensions than the study design implies.
+Parallel analysis follows the number of instruments only loosely (rank
+correlation `r rho(merge_df$n_tables, merge_df$nfact_suggested)`). It follows the
+number of items much more closely
+(`r rho(merge_df$n_items, merge_df$nfact_suggested)`). It suggests more factors
+than instruments for `r sum(merge_df$nfact_suggested > merge_df$n_tables, na.rm = TRUE)`
+of the `r nrow(merge_df)` batteries, which fits the over-extraction discussed
+[below](#two-diagnostics-one-disagreement), and fewer for
+`r sum(merge_df$nfact_suggested < merge_df$n_tables, na.rm = TRUE)`. Those last are
+the more interesting ones: batteries where instruments with different names
+collapse into fewer empirical dimensions than the study design implies.
 
 ```{r}
 #| label: fig-merge-heatmap
 #| eval: !expr merge_ok
-#| fig-cap: "Item correlation matrix for one merged battery, with items ordered by source instrument and white lines marking instrument boundaries. Within-instrument blocks stand out against much weaker between-instrument correlation -- the structure a single eigenvalue ratio necessarily flattens into one number."
+#| fig-cap: "Item correlation matrix for one merged battery, with items ordered by source instrument and white lines marking instrument boundaries. A single eigenvalue ratio flattens all of this structure into one number."
 #| fig-height: 6.5
 
 exemplar <- merge_df %>%
@@ -630,12 +649,15 @@ if (nrow(exemplar) == 1) {
 
 ### Two diagnostics, one disagreement {#two-diagnostics-one-disagreement}
 
-The eigenvalue ratio and parallel analysis agree on *direction* — the math
-test above scores more unidimensional than the personality battery on both
-— but they disagree sharply on the *absolute* call. Parallel analysis
+Across tables the two diagnostics broadly agree on *direction*: the higher the
+eigenvalue ratio, the fewer factors parallel analysis suggests (rank correlation
+`r sprintf("%.2f", cor(summary_df$ratio_12, summary_df$nfact_suggested, method = "spearman", use = "complete.obs"))`).
+They disagree sharply on the *absolute* call. Parallel analysis
 suggests exactly one factor for only `r pct_pa_unidim`% of tables in this
-sample, including tables like the math test above that most researchers
-would treat as reasonably unidimensional in practice. This isn't a bug in
+sample. For the math test above it suggests `r math_row$nfact_suggested`, more
+than the `r bfi_row$nfact_suggested` it suggests for the Big Five inventory, even
+though most researchers would treat a test like that as reasonably
+unidimensional in practice. This isn't a bug in
 the pipeline: it's a documented property of parallel analysis run on
 tetrachoric/polychoric correlation matrices. Garrido, Abad, and Ponsoda
 [-@garrido2013new] show in a large simulation study that PA on polychoric
@@ -666,6 +688,10 @@ step for any table flagged here.
 [@garrido2013new] — don't read the suggested factor count as a literal
 answer to "how many dimensions does this table have."
 
+**Both diagnostics depend on length.** Longer tables have lower ratios and
+higher factor counts, so comparisons between groups of tables that differ in
+length, including the construct types above, partly reflect that.
+
 **A single ratio collapses a lot of structure.** Two tables with the same
 1st/2nd eigenvalue ratio can have very different shapes underneath — one
 might have one dominant factor and many small residual ones, another two
@@ -675,20 +701,18 @@ alone; the ratio is used here as a single sortable number because it needs
 to summarize `r nrow(summary_df)` tables in one figure.
 
 **Merged batteries index how much was stacked, not how many factors are
-really there.** The number of member tables in @fig-merge-nfact counts
-instruments a study contributed to IRW, and IRW's table boundaries don't
-always align with construct boundaries. Groups where they clearly diverged —
-one inventory split into per-subscale tables, a composite beside its own
-components, a construct administered twice — were removed (see above), but
-that vetting leans on `construct_name`, which is populated for only about a
-third of the groups; the rest were judged on member names alone. Some residual
-construct duplication is therefore likely, and it would bias the instrument
-count upward, so the 1:1 line remains a reference rather than a target.
-Reassuringly, the comparison the section actually rests on is insensitive to
-this: dropping the ten clearest cases left the median first-factor variance for
-merged batteries unchanged (0.295) and moved the median eigenvalue ratio from
-3.04 to 2.87. What the vetting changes is the credibility of the
-instrument-count axis, not the single-versus-merged contrast.
+really there.** The number of member tables in @fig-merge-nfact counts the
+instruments a study contributed to the IRW, and table boundaries don't always
+align with construct boundaries. We removed groups that were clearly one
+instrument in pieces (see above), but judged this from names and descriptions,
+and some members are known only by a code in the original deposit. Some
+duplication of constructs is therefore likely, and it would push the instrument
+count up, so the 1:1 line is a reference rather than a target.
+
+**The IRW is not a random sample of instruments.** Taking one table per study
+stops large studies from dominating, but the results still describe what
+researchers have shared openly, which leans towards short opinion and
+attitude scales.
 
 **Local dependence and low dimensionality aren't the same thing.** A table
 can show local item dependence (testlets, shared stems) without failing a
@@ -713,8 +737,8 @@ source("vignettes/dimensionality_candidates.R")
 source("vignettes/dimensionality_fetch.R")
 source("vignettes/dimensionality_compute.R")
 
-# 2. Merged batteries. The scout finds groups; a person then records keep or
-#    drop for each in dimensionality_data/merge_vetting.csv.
+# 2. Merged batteries. The scout finds groups; each is then read and marked
+#    keep or drop in dimensionality_data/merge_vetting.csv.
 source("vignettes/dimensionality_merge_scout.R")
 source("vignettes/dimensionality_merge_compute.R")
 

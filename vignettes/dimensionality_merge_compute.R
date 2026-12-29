@@ -13,8 +13,8 @@
 # not a ground-truth factor count.
 #
 # Which groups: dimensionality_merge_scout.R draws them at random and checks
-# them against the data; merge_vetting.csv records a person's keep or drop for
-# each one that passed, with the reason. Groups marked keep are fitted.
+# them against the data; merge_vetting.csv records keep or drop for each one
+# that passed, with the reason, after reading its members. Groups marked keep are fitted.
 #
 # Output: dimensionality_data/dimensionality_merge_results.rds
 #
