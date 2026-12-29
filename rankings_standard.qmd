@@ -53,7 +53,7 @@ The tables share one layout but not one meaning: how many positions a ballot off
 | field | |
 |---|---|
 | `n_respondents`, `n_rows`, `n_tasks`, `n_items`, `max_resp`, `n_duplicate_marks`, `n_tied_ballots` | computed from the table: rankers, marked positions, rankings per respondent, distinct options (reserved values included), the highest position marked, rows beyond the first per `id × task × item`, and rankings (`id × task`) with two or more items at one position |
-| `method` | `irv` (single winner), `stv` (proportional, multi-winner), `sequential` (multi-winner by repeated IRV), `jury`, `survey`, `rank_order_list`, `race` (an observed finishing order), or `unknown` |
+| `method` | `irv` (single winner), `stv` (proportional, multi-winner), `sequential` (multi-winner by repeated IRV), `bottoms_up` (multi-winner: the last-placed candidate is defeated, round by round, until as many remain as there are seats), `jury`, `survey`, `rank_order_list`, `race` (an observed finishing order), or `unknown` |
 | `seats` | winners to be chosen; `na` for a ranking that is not an election |
 | `n_positions`, `n_candidates` | positions offered on the ballot and distinct candidate codes |
 | `n_ballots_cast`, `n_ballots_with_marks` | rows in the source file, and ballots with at least one row (the table's number of ids) |
@@ -197,7 +197,7 @@ n_marks    <- sum(rk$n_rows, na.rm = TRUE)
 med_rank   <- median(rk$n_respondents, na.rm = TRUE)
 method     <- as.character(rk$method); method[is.na(method) | method == ""] <- "unknown"
 method_tab <- sort(table(method), decreasing = TRUE)
-n_election <- sum(method %in% c("irv", "stv", "sequential"))
+n_election <- sum(method %in% c("irv", "stv", "sequential", "bottoms_up"))
 n_jury     <- sum(method == "jury")
 n_dupe     <- sum(rk$n_duplicate_marks > 0, na.rm = TRUE)
 ## Positions used, as a share of positions offered: the mean marks per ballot
@@ -214,7 +214,7 @@ n_full     <- sum(use >= 0.95)
 cat(sprintf(paste(
   "The family holds %d tables: %s rankers who together marked %s positions.",
   "The median table has %s rankers. %d tables are elections (instant-runoff, single",
-  "transferable vote or sequential), %d are jury rankings, and the rest are survey",
+  "transferable vote, sequential or bottoms-up), %d are jury rankings, and the rest are survey",
   "or rank-order-list data. In %d of the %d tables at least one ranker marked the same",
   "option twice, so the stored rows carry duplicate marks as the standard requires.",
   "In %d tables rankers used, on average, at least 95%% of the positions offered;",
