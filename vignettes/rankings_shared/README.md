@@ -5,7 +5,9 @@ Two numbers for every rankings table with at least three named options, from `ir
 - **consensus gain**: fit one Plackett-Luce order on four-fifths of the ballots, predict each mark of the held-out fifth, and compare with a uniform pick among the candidates not yet marked. `exp(mean log-likelihood difference per mark) - 1`.
 - **camps gain**: the same for a two-class Plackett-Luce mixture, scored against the single order, where there are at least 150 ballots.
 
-`share_removed` is `1 - LL(model)/LL(uniform)`. 1,018 tables: 793 fitted, 225 skipped (fewer than three named options), 0 failed. Run finished 2026-12-12.
+`share_removed` is `1 - LL(model)/LL(uniform)`. 1,018 tables: 791 fitted, 225 skipped for having fewer than three named options, 2 skipped for holding several unrelated ranking questions, 0 failed. Run finished 2026-12-12.
+
+The two skipped for several questions (`atsusaka_2024_alaska_rcv_survey`, `atsusaka_2025_ranking_questions`) were fitted in that run with their options pooled into one list. That was a mistake in `compute_final.py`, not in the tables, which mark the questions with `task`. The check was added and their entries replaced on 2026-12-28; no other result changed.
 
 ## Files
 

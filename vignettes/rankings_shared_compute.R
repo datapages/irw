@@ -43,14 +43,18 @@ summary <- do.call(rbind, lapply(names(fitted), function(t) {
     camps_start_range = if (length(starts)) diff(range(starts)) else NA_real_)
 }))
 stopifnot(!anyNA(summary$family), !anyDuplicated(summary$table))
+why <- vapply(res, function(r) if (is.null(r$skipped)) "" else r$skipped, "")
+stopifnot(sum(why != "") == length(res) - length(fitted),
+          all(why %in% c("", "<3 items", "several questions")))
 
 saveRDS(list(
   summary = summary, candidate_tables = names(res), n_all_candidates = length(res),
-  n_skipped = length(res) - length(fitted),
+  n_skipped = sum(why == "<3 items"),
+  several_questions = names(res)[why == "several questions"],
   facts = fromJSON(file.path(src, "facts.json")),
   pilot = FALSE,
   data_date = as.Date("2026-11-02"),     # irw_rank v2.1 + irw_rank_2 v2.1, as staged
-  date_run = as.Date(file.mtime(file.path(src, "results_final.json")), tz = "America/Los_Angeles"),
+  date_run = as.Date("2026-12-12"),      # when compute_final.py finished; a file date changes on checkout
   session = sessionInfo()
 ), file.path(dir, "rankings_shared_data", "rankings_shared_results.rds"))
 cat(nrow(summary), "tables written\n")

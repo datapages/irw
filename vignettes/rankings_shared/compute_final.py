@@ -13,7 +13,7 @@ Usage: python3 compute_final.py [--cap N] [--out results_final.json] [--only t1,
        python3 compute_final.py --merge         # fold the shard files into results_final.json
 Resumable, sharded or not. Run niced with the BLAS thread variables set to 1 (see README.md).
 """
-import argparse, collections, csv, hashlib, json, time
+import argparse, collections, csv, hashlib, itertools, json, time
 import numpy as np
 from compute_a import CACHE, HERE, group_of, pilot
 
@@ -25,9 +25,14 @@ def seed_of(name):
     return int(hashlib.sha256(name.encode()).hexdigest()[:8], 16)
 
 
+class SeveralQuestions(Exception):
+    """The table's tasks rank different things, so there is no one list to fit an order to."""
+
+
 def load(path):
-    """pilot.load's result, read row by row so a large table is never held as a list of dicts."""
-    by, items = collections.defaultdict(list), set()
+    """pilot.load's result, read row by row so a large table is never held as a list of dicts.
+    Raises SeveralQuestions when two tasks have no option in common."""
+    by, items, lists = collections.defaultdict(list), set(), collections.defaultdict(set)
     with open(path, newline="") as fh:
         rd = csv.reader(fh)
         head = next(rd)
@@ -36,6 +41,9 @@ def load(path):
             if row[i] not in pilot.RESERVED:
                 by[row[a], row[t]].append((int(row[p]), row[i]))
                 items.add(row[i])
+                lists[row[t]].add(row[i])
+    if any(a.isdisjoint(b) for a, b in itertools.combinations(lists.values(), 2)):
+        raise SeveralQuestions(len(items))
     items = sorted(items)
     idx = {it: k for k, it in enumerate(items)}
     return items, [[idx[it] for it in dict.fromkeys(x for _, x in sorted(v))] for v in by.values()]
@@ -123,6 +131,8 @@ def main():
             results[name] = r
             print(f"[{i}/{len(names)}] {name} cons={r['gain_pl_vs_uniform']:.4f} share={r['share_removed']:.3f}"
                   f" camps={r.get('gain_mix2_vs_pl', float('nan')):.4f} {r['secs']}s", flush=True)
+        except SeveralQuestions as e:
+            results[name] = {"group": group_of(name), "n_items": e.args[0], "skipped": "several questions"}
         except Exception as e:                                   # noqa: BLE001
             results[name] = {"group": group_of(name), "failed": f"{type(e).__name__}: {e}"[:300]}
             print(f"[{i}/{len(names)}] {name} FAILED {e}", flush=True)
