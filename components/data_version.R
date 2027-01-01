@@ -20,8 +20,10 @@
 # nothing, so adding a vignette does not break the build before its version has
 # been resolved.
 #
-# Two cases, deliberately worded differently:
+# Three cases, deliberately worded differently:
 #
+#   pinned -- the data were read with irw_use_version(), so the version is known
+#             and stated without a caveat.
 #   cached -- the page reads a frozen .rds. The version is INFERRED from the
 #             compute date, so it is stated as approximate.
 #   live   -- the page fetches from Redivis at render time. The version is
@@ -99,6 +101,13 @@ irw_data_version <- function(stem = NULL) {
   if (!nzchar(row$irw_version)) return(invisible(NULL))
   pretty_date <- format(as.Date(row$date_run), "%B %e, %Y")
   pretty_date <- gsub("  ", " ", pretty_date)
+
+  if (identical(row$basis, "pinned")) {
+    cat("\nThese results were computed from **IRW v", row$irw_version,
+        "**, set with `irw_use_version()` when the data were fetched (",
+        pretty_date, ").\n\n", sep = "")
+    return(invisible(row))
+  }
 
   cat("\nThese results were computed against approximately **IRW v",
       row$irw_version, "** (the corpus as of ", pretty_date, ").\n\n",

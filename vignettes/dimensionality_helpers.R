@@ -17,6 +17,8 @@ MIN_PAIR_N        <- 100     # respondents every pair of items must share
 MAX_CONFLICT      <- 0.05    # share of person-item cells with contradictory repeats a table may have
 RATIO_CUTOFF      <- 4       # reference line, not a rule
 MAX_TABLES        <- 1000    # tables analysed: one from each of this many studies
+PA_SIMS           <- 100     # shuffled copies of each table in parallel analysis
+PA_QUANTILE       <- 0.95    # an eigenvalue must beat this quantile of the shuffled ones
 
 # Shown on the page as known cases. Always fitted, but counted in the summaries
 # only if they were drawn.
@@ -76,9 +78,84 @@ drop_constant <- function(m) {
   m[, apply(m, 2, function(x) length(unique(x[!is.na(x)])) > 1), drop = FALSE]
 }
 
+# ---- Parallel analysis ----------------------------------------------------
+#
+# The comparison data are shuffled copies of the table itself: each item's
+# answers are permuted among the people who answered it. That removes every
+# association but keeps each item's response distribution, its gaps and the
+# sample size, and the shuffled copies then go through the same correlation
+# estimator as the real one. Giving psych::fa.parallel() a finished correlation
+# matrix instead compares it with Pearson correlations of normal data, which
+# vary less than tetrachoric or polychoric ones, so noise gets counted as factors
+# (dimensionality_pa_check.R shows by how much).
+#
+# psych's polychoric() is too slow to run a hundred times per table, so the
+# shuffled copies use a C version of the same calculation.
+if (!is.loaded("polycor")) local({
+  src <- if (file.exists("vignettes/dimensionality_polycor.c")) "vignettes/dimensionality_polycor.c" else "dimensionality_polycor.c"
+  d <- tempfile("polycor"); dir.create(d); file.copy(src, d)
+  out <- system2(file.path(R.home("bin"), "R"), c("CMD", "SHLIB", shQuote(file.path(d, basename(src)))),
+                 stdout = TRUE, stderr = TRUE)
+  so <- file.path(d, paste0("dimensionality_polycor", .Platform$dynlib.ext))
+  if (!file.exists(so)) stop("could not compile ", src, ":\n", paste(out, collapse = "\n"))
+  dyn.load(so)
+})
+
+# What the C code needs: categories as integers 1..K with 0 for missing, whole-
+# column thresholds, and which of psych's two routes the table would take.
+polycor_setup <- function(m, tetra) {
+  x <- m - min(m, na.rm = TRUE) + 1; storage.mode(x) <- "integer"
+  K <- max(x, na.rm = TRUE)
+  freq <- apply(x, 2, tabulate, nbins = K)
+  tau  <- qnorm(pmin(apply(freq, 2, cumsum) / rep(colSums(freq), each = K), 1))[-K, , drop = FALSE]
+  top  <- apply(x, 2, max, na.rm = TRUE)
+  x[is.na(x)] <- 0L
+  list(x = x, K = K, tau = tau, tetra = tetra, global = !tetra && min(top) == max(top))
+}
+polycor_fast <- function(s, correct) {
+  p <- ncol(s$x)
+  matrix(.C("polycor", s$x, nrow(s$x), p, s$K, s$tau, as.integer(s$global), as.integer(s$tetra),
+            as.double(correct), R = double(p^2), NAOK = TRUE)$R, p)
+}
+
+# Eigenvalues with one factor's communalities on the diagonal, as fa.parallel(fa = "fa").
+factor_values <- function(R) tryCatch(
+  suppressWarnings(suppressMessages(fa(R, nfactors = 1, rotate = "none", fm = "minres", warnings = FALSE)$values)),
+  error = function(e) rep(NA_real_, ncol(R)))
+
+# m: responses; R: their correlation matrix; method: "tetrachoric", "polychoric"
+# or "pearson"; correct: the continuity correction R was estimated with.
+parallel_analysis <- function(m, R, method, correct, sims = PA_SIMS) {
+  p <- ncol(m)
+  s <- if (method == "pearson") NULL else polycor_setup(m, method == "tetrachoric")
+  fa_sim <- pc_sim <- matrix(NA_real_, sims, p)
+  for (b in seq_len(sims)) {
+    if (is.null(s)) {
+      C <- cor(apply(m, 2, function(v) { o <- which(!is.na(v)); v[o] <- v[o[sample.int(length(o))]]; v }),
+               use = "pairwise.complete.obs")
+    } else {
+      s$x <- matrix(.C("shuffle", s$x, nrow(s$x), p)[[1]], ncol = p)
+      C <- polycor_fast(s, correct)
+      if (!anyNA(C)) C <- suppressWarnings(suppressMessages(cor.smooth(C)))   # as polychoric() does
+    }
+    if (anyNA(C)) next
+    dimnames(C) <- dimnames(R)
+    pc_sim[b, ] <- eigen(C, symmetric = TRUE, only.values = TRUE)$values
+    fa_sim[b, ] <- factor_values(C)
+  }
+  count <- function(obs, sim) {
+    sim <- sim[stats::complete.cases(sim), , drop = FALSE]
+    if (anyNA(obs) || nrow(sim) < sims / 2) return(NA_integer_)
+    beats <- obs > apply(sim, 2, quantile, PA_QUANTILE)
+    if (all(beats)) p else which(!beats)[1] - 1L
+  }
+  c(factors    = count(factor_values(R), fa_sim),
+    components = count(eigen(R, symmetric = TRUE, only.values = TRUE)$values, pc_sim))
+}
+
 # Correlation matrix, eigenvalues and parallel analysis for one matrix.
 diagnose <- function(m, name) {
-  # psych forks its own workers for polychoric() and fa.parallel(). Forked workers
+  # psych forks its own workers for polychoric(). Forked workers
   # draw their own seeds, so set.seed() only holds with a single core here; the
   # parallelism is across tables instead.
   old <- options(mc.cores = 1); on.exit(options(old))
@@ -112,16 +189,13 @@ diagnose <- function(m, name) {
   if (is.null(R))  return(skip("correlation_failed", paste0(method, ": ", err)))
   if (anyNA(R))    return(skip("correlation_has_missing_values", method))
   ev <- eigen(R, symmetric = TRUE, only.values = TRUE)$values
-  # fa.parallel() prints its verdict; keep it out of the log.
   set.seed(seed_of(name))
-  pa <- NULL
-  invisible(capture.output(pa <- try_cor(
-    fa.parallel(R, n.obs = nrow(m), fa = "fa", plot = FALSE))))
+  pa <- parallel_analysis(m, R, sub(" .*", "", method), if (grepl("correct = 0", method)) 0 else 0.5)
   list(
     facts = list(n_items = ncol(m), n_participants = nrow(m), n_categories = k,
                  cor_method = method, min_pair_n = min_pair, density = mean(!is.na(m)),
                  ratio_12 = ev[1] / ev[2], prop_var_1 = ev[1] / sum(ev),
-                 nfact_suggested = if (is.null(pa)) NA_integer_ else as.integer(pa$nfact)),
+                 nfact_suggested = pa[["factors"]], ncomp_suggested = pa[["components"]]),
     eigenvalues = ev, cormat = R)
 }
 

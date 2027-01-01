@@ -1,12 +1,12 @@
 ---
-title: "Dimensionality Across IRW: How Often Does Unidimensionality Hold?"
+title: "Dimensionality Across IRW: How Often Do Tables Look Unidimensional?"
 description: |
   Every unidimensional IRT model used elsewhere on this site -- 1PL, 2PL,
   the IMV comparisons -- assumes item responses are explained by a single
   latent trait. We compute item correlation matrices for a random sample of
   1,000 IRW tables, one per study, and run two classic exploratory diagnostics, the eigenvalue
-  ratio and parallel analysis, to see how often that assumption actually
-  holds and whether it varies by construct type.
+  ratio and parallel analysis, to see how often tables look consistent with
+  that assumption and whether it varies by construct type.
 date: today
 bibliography: dimensionality_data/references.bib
 format:
@@ -77,6 +77,8 @@ if (cache_ok) {
 }
 
 big <- function(x) format(x, big.mark = ",")
+pa_check <- read.csv("dimensionality_data/pa_check.csv")
+pa_right <- function(col, d = pa_check) round(100 * mean(d[[col]] == d$true, na.rm = TRUE))
 knitr::opts_chunk$set(eval = cache_ok)
 ```
 
@@ -115,9 +117,8 @@ about the world. Real instruments often bundle related but distinct
 sub-facets (a "self-regulation" battery with attention, inhibition, and
 working-memory items), or are built explicitly as multi-factor scales (a
 personality inventory with five named traits). Fitting a 1PL/2PL to
-multidimensional data doesn't produce an error — it produces a single
-composite ability estimate that quietly averages over whatever structure
-was actually there. This vignette asks a simple empirical question: across
+multidimensional data doesn't produce an error, but it can distort both the
+item parameters and the ability estimates. This vignette asks a simple empirical question: across
 real IRW instruments, how often does the data actually look
 one-dimensional, and does that vary by construct type? It then asks the
 complement — [what happens when several instruments given to the same
@@ -185,8 +186,14 @@ For each table drawn, the scripts:
    for more than 10, which are mostly slider items, counts and scores.
 4. Take the eigenvalues, and record the ratio of the 1st to the 2nd and the
    proportion of total variance the 1st one explains.
-5. Run parallel analysis (`psych::fa.parallel()`, factor extraction) against
-   simulated random data, and record the suggested number of factors.
+5. Run parallel analysis. We shuffle each item's answers among the people who
+   answered it, which removes every association but keeps each item's response
+   distribution and missing cells, and compute the same kind of correlation
+   matrix from the shuffled table. After 100 shuffles, we count the leading
+   eigenvalues of the real table that exceed the 95th percentile of the shuffled
+   ones. As in `psych::fa.parallel(fa = "fa")`, these are eigenvalues with
+   communalities from a one-factor solution on the diagonal. We also record the
+   count from the ordinary eigenvalues, the principal-components version.
 
 ```{r}
 #| label: fit-function
@@ -197,9 +204,22 @@ R  <- if (n_categories == 2) tetrachoric(resp)$rho
       else if (n_categories <= 10) polychoric(resp, max.cat = 10)$rho
       else cor(resp, use = "pairwise.complete.obs")
 ev <- eigen(R, symmetric = TRUE, only.values = TRUE)$values
-pa <- fa.parallel(R, n.obs = nrow(resp), fa = "fa", plot = FALSE)
-c(ratio_12 = ev[1] / ev[2], nfact_suggested = pa$nfact)
+pa <- parallel_analysis(resp, R, method, correct)   # 100 shuffled copies of resp
+c(ratio_12 = ev[1] / ev[2], nfact_suggested = pa[["factors"]])
 ```
+
+We don't pass `R` straight to `psych::fa.parallel()`, because given a finished
+correlation matrix it compares it with *Pearson* correlations of simulated
+*normal* data. Tetrachoric and polychoric correlations are noisier than that, so
+noise can be counted as factors. We checked both routes on `r nrow(pa_check)`
+simulated questionnaires with a known number of factors
+(`dimensionality_pa_check.R`). With two response categories, shuffling recovered
+the right number `r pa_right("factors", pa_check[pa_check$categories == 2, ])`% of
+the time and the finished-matrix route
+`r pa_right("normal_null", pa_check[pa_check$categories == 2, ])`%. With five
+categories the two did about equally well
+(`r pa_right("factors", pa_check[pa_check$categories == 5, ])`% and
+`r pa_right("normal_null", pa_check[pa_check$categories == 5, ])`%).
 
 `psych`'s default continuity correction can fail when response categories are
 rarely used or differ across items. Following the package's own advice, we retry
@@ -238,14 +258,19 @@ n_above_cutoff <- sum(summary_df$ratio_12 > ratio_cutoff, na.rm = TRUE)
 pct_above_cutoff <- round(100 * n_above_cutoff / nrow(summary_df))
 n_pa_unidim <- sum(summary_df$unidimensional_pa, na.rm = TRUE)
 pct_pa_unidim <- round(100 * n_pa_unidim / nrow(summary_df))
+pct_pc_unidim <- round(100 * mean(summary_df$ncomp_suggested == 1, na.rm = TRUE))
 ```
 
 `r pct_above_cutoff`% of tables (`r n_above_cutoff` of `r nrow(summary_df)`)
-clear the ratio > `r ratio_cutoff` heuristic in @fig-ratio-hist. Parallel
+exceed the chosen ratio cutoff of `r ratio_cutoff` in @fig-ratio-hist. The share
+depends heavily on where the line is drawn: it is
+`r round(100 * mean(summary_df$ratio_12 > 3))`% at a cutoff of 3 and
+`r round(100 * mean(summary_df$ratio_12 > 5))`% at 5. None of these is an estimate
+of how many tables are truly unidimensional. Parallel
 analysis is much stricter: only `r pct_pa_unidim`% of tables
-(`r n_pa_unidim`) get a suggested factor count of exactly 1. That gap
-between the two diagnostics is itself the most interesting finding here —
-see [below](#two-diagnostics-one-disagreement).
+(`r n_pa_unidim`) get a suggested factor count of exactly 1, although its
+principal-components version puts the figure at `r pct_pc_unidim`%. Why the answers
+differ so much is taken up [below](#two-diagnostics-one-disagreement).
 
 ```{r}
 #| label: length-inline
@@ -308,7 +333,7 @@ ggplotly(p, tooltip = "text")
 
 ```{r}
 #| label: tbl-by-construct
-#| tbl-cap: "Eigenvalue ratio and parallel-analysis factor counts by construct_type (primary label)."
+#| tbl-cap: "Eigenvalue ratio and parallel-analysis counts (factor and principal-components versions) by construct_type (primary label)."
 
 summary_df %>%
   filter(!is.na(construct_type)) %>%
@@ -319,11 +344,12 @@ summary_df %>%
     median_ratio         = median(ratio_12),
     prop_ratio_above_cut = mean(ratio_12 > ratio_cutoff),
     median_nfact         = median(nfact_suggested, na.rm = TRUE),
+    median_ncomp         = median(ncomp_suggested, na.rm = TRUE),
     .groups = "drop"
   ) %>%
   arrange(desc(median_ratio)) %>%
   knitr::kable(digits = 2, col.names = c("Construct type", "N tables", "Median items", "Median ratio",
-                                          "Prop. ratio > cutoff", "Median PA factors"))
+                                          "Prop. ratio > cutoff", "Median PA factors", "Median PA components"))
 ```
 
 ```{r}
@@ -336,7 +362,8 @@ by_type <- summary_df %>% filter(!is.na(construct_type)) %>% group_by(construct_
 lo <- by_type[1, ]; hi <- by_type[nrow(by_type), ]
 ```
 
-Among types with at least 20 tables, the median ratio runs from
+These comparisons are descriptive: the types differ in length, sample size and
+response format as well as in what they measure. Among types with at least 20 tables, the median ratio runs from
 `r sprintf("%.1f", lo$med)` for `r lo$construct_type` to `r sprintf("%.1f", hi$med)` for
 `r hi$construct_type`. Personality tables sitting low is no surprise, since
 personality inventories often hold several named traits in one table. The spread within each
@@ -417,7 +444,7 @@ bfi_row  <- as_tibble(examples[["psychtools_bfi"]]$facts)
 math_row <- as_tibble(examples[["4thgrade_math_sirt"]]$facts)
 ```
 
-`r if (nrow(bfi_row) > 0) paste0("The Big Five inventory -- 5 named traits by construction -- has a 1st/2nd eigenvalue ratio of ", round(bfi_row$ratio_12, 2), " and parallel analysis suggests ", bfi_row$nfact_suggested, " factors: both diagnostics correctly flag it as clearly multidimensional.") else "psychtools_bfi is not present in this run."` `r if (nrow(math_row) > 0) paste0("The math test has a ratio of ", round(math_row$ratio_12, 2), ", well above the personality battery's -- the diagnostic moves in the expected direction even though (see below) parallel analysis suggests ", math_row$nfact_suggested, " factors for it.") else ""`
+`r if (nrow(bfi_row) > 0) paste0("The Big Five inventory -- 5 named traits by construction -- has a 1st/2nd eigenvalue ratio of ", round(bfi_row$ratio_12, 2), " and parallel analysis suggests ", bfi_row$nfact_suggested, " factors: both diagnostics flag it as clearly multidimensional.") else "psychtools_bfi is not present in this run."` `r if (nrow(math_row) > 0) paste0("The math test has a ratio of ", round(math_row$ratio_12, 2), ", well above the personality battery's -- the ratio moves in the expected direction. Parallel analysis suggests ", math_row$nfact_suggested, " factors for it, which we come back to [below](#two-diagnostics-one-disagreement).") else ""`
 
 ### What happens when we merge instruments? {#merged-batteries}
 
@@ -493,11 +520,15 @@ were a single instrument split into one table per subscale, such as the six
 and reason for every group are in `dimensionality_data/merge_vetting.csv`.
 That leaves `r merge_n_groups` groups.
 
+In short: `r big(mc$eligible)` eligible groups, `r mc$drawn` drawn,
+`r mc$passed` past the data checks, `r merge_n_groups` kept after reading, and
+`r nrow(merge_df)` with results. What follows describes those
+`r nrow(merge_df)`, not every eligible group.
+
 Each merged battery then goes through the *identical* pipeline used above:
 correlation matrix, eigen-decomposition, parallel analysis. Item names are
 prefixed with their source table, and the matrix is restricted to respondents
-present in every member table. `r nrow(merge_df)` of the `r merge_n_groups`
-produced usable results.
+present in every member table.
 
 Batteries often stack instruments with different response scales, a 5-point
 scale beside a 6-point one, which is where `psych::polychoric()`'s default
@@ -542,6 +573,9 @@ med_nfact_merged <- median(merge_df$nfact_suggested, na.rm = TRUE)
 merge_k_range    <- range(merge_df$n_tables)
 s_len <- filter(summary_df, n_items >= 20, n_items <= 40)
 m_len <- filter(merge_df,   n_items >= 20, n_items <= 40)
+set.seed(1)
+boot_ci <- sprintf("%.0f", 100 * quantile(replicate(5000,
+  median(sample(m_len$prop_var_1, replace = TRUE)) - median(sample(s_len$prop_var_1, replace = TRUE))), c(.025, .975)))
 rho <- function(a, b) sprintf("%.2f", cor(a, b, method = "spearman", use = "complete.obs"))
 ```
 
@@ -554,14 +588,17 @@ a median of `r median(merge_df$n_items)` items against
 `r median(summary_df$n_items)`, and longer tables tend to score lower on both
 measures.
 
-Compared at similar length, the difference disappears. Among the
+At similar length, the medians are close. Among the
 `r nrow(s_len)` single tables and `r nrow(m_len)` batteries with 20 to 40 items,
 the first factor carries a median of `r round(100 * median(s_len$prop_var_1))`%
 in single tables and `r round(100 * median(m_len$prop_var_1))`% in batteries, the
 median ratios are `r sprintf("%.1f", median(s_len$ratio_12))` and
 `r sprintf("%.1f", median(m_len$ratio_12))`, and the median parallel-analysis counts
 are `r median(s_len$nfact_suggested, na.rm = TRUE)` and
-`r median(m_len$nfact_suggested, na.rm = TRUE)`. On these diagnostics, several
+`r median(m_len$nfact_suggested, na.rm = TRUE)`. A 95% bootstrap interval for the
+difference in median first-factor share (batteries minus single tables) runs from
+`r boot_ci[1]` to `r boot_ci[2]` percentage points. The two groups are different studies, so
+this is a comparison of samples, not the effect of merging. On these diagnostics, several
 short instruments stacked together look much like one longer instrument. One
 possible reason is that a long single table is often itself a multi-scale
 inventory, while many batteries here are sets of short scales about a single
@@ -596,11 +633,13 @@ correlation `r rho(merge_df$n_tables, merge_df$nfact_suggested)`). It follows th
 number of items much more closely
 (`r rho(merge_df$n_items, merge_df$nfact_suggested)`). It suggests more factors
 than instruments for `r sum(merge_df$nfact_suggested > merge_df$n_tables, na.rm = TRUE)`
-of the `r nrow(merge_df)` batteries, which fits the over-extraction discussed
-[below](#two-diagnostics-one-disagreement), and fewer for
-`r sum(merge_df$nfact_suggested < merge_df$n_tables, na.rm = TRUE)`. Those last are
-the more interesting ones: batteries where instruments with different names
-collapse into fewer empirical dimensions than the study design implies.
+of the `r nrow(merge_df)` batteries, as it would if some instruments have more
+than one factor of their own, and fewer for
+`r sum(merge_df$nfact_suggested < merge_df$n_tables, na.rm = TRUE)`, where instruments with
+different names look alike empirically. The principal-components count is lower:
+it exceeds the number of instruments for
+`r sum(merge_df$ncomp_suggested > merge_df$n_tables, na.rm = TRUE)` and falls short for
+`r sum(merge_df$ncomp_suggested < merge_df$n_tables, na.rm = TRUE)`.
 
 ```{r}
 #| label: fig-merge-heatmap
@@ -652,29 +691,55 @@ if (nrow(exemplar) == 1) {
 Across tables the two diagnostics broadly agree on *direction*: the higher the
 eigenvalue ratio, the fewer factors parallel analysis suggests (rank correlation
 `r sprintf("%.2f", cor(summary_df$ratio_12, summary_df$nfact_suggested, method = "spearman", use = "complete.obs"))`).
-They disagree sharply on the *absolute* call. Parallel analysis
-suggests exactly one factor for only `r pct_pa_unidim`% of tables in this
-sample. For the math test above it suggests `r math_row$nfact_suggested`, more
-than the `r bfi_row$nfact_suggested` it suggests for the Big Five inventory, even
-though most researchers would treat a test like that as reasonably
-unidimensional in practice. This isn't a bug in
-the pipeline: it's a documented property of parallel analysis run on
-tetrachoric/polychoric correlation matrices. Garrido, Abad, and Ponsoda
-[-@garrido2013new] show in a large simulation study that PA on polychoric
-correlations systematically **over-extracts** factors relative to PA on
-Pearson correlations, especially with few response categories, skewed
-items, or smaller samples — exactly the conditions common across IRW
-tables. The polychoric/tetrachoric correlation estimates themselves carry
-sampling noise that inflates later eigenvalues, and parallel analysis's
-random-data baseline doesn't fully correct for it.
+They disagree sharply on the *absolute* call, and so do the two versions of
+parallel analysis. The factor version, used in the figures above, suggests exactly
+one factor for `r pct_pa_unidim`% of tables. The principal-components version, run
+on the same shuffled data, does so for `r pct_pc_unidim`%.
 
-Practically: treat the eigenvalue ratio in @fig-ratio-hist as the more
-robust of the two signals for *ranking* tables against each other, and
-treat parallel analysis's suggested factor count as a noisy, generally
-inflated upper bound rather than a literal count of a table's dimensions.
-A table is worth a closer confirmatory look (with the [CFA
-vignette](cfa.qmd)) when *both* diagnostics point the same direction —
-low ratio and a PA count well above 1 — rather than off either one alone.
+```{r}
+#| label: pa-inline
+#| echo: false
+
+by_n <- function(lo, hi) {
+  d <- summary_df[summary_df$n_participants > lo & summary_df$n_participants <= hi, ]
+  list(n = nrow(d), fa = round(100 * mean(d$nfact_suggested == 1, na.rm = TRUE)),
+       pc = round(100 * mean(d$ncomp_suggested == 1, na.rm = TRUE)), items = median(d$n_items))
+}
+n_small <- by_n(0, 400); n_big <- by_n(3000, Inf)
+one_f <- pa_check[pa_check$true == 1, ]; three_f <- pa_check[pa_check$true == 3, ]
+```
+
+Neither version is simply wrong. In the simulated questionnaires, where one factor
+really was the whole story, the factor version found it `r pa_right("factors", one_f)`%
+of the time and the principal-components version `r pa_right("components", one_f)`%.
+With three correlated factors the figures were `r pa_right("factors", three_f)`% and
+`r pa_right("components", three_f)`%. So the extra factors in real tables are mostly
+not noise from the method. What real tables probably have and the simulated ones lack is
+small additional structure: two items with nearly the same wording, a few
+reverse-keyed items, a minor facet. The factor version responds to any such
+structure that is larger than chance, however small, and chance shrinks as the
+sample grows. It suggests one factor for `r n_small$fa`% of tables with up to 400
+respondents and `r n_big$fa`% of those with more than 3,000, though their median
+lengths are similar (`r n_small$items` and `r n_big$items` items). The
+principal-components version needs a larger second dimension before it counts one,
+and falls less steeply, from `r n_small$pc`% to `r n_big$pc`%.
+
+The math test above shows the difference. Its ratio is
+`r sprintf("%.1f", math_row$ratio_12)`; the factor version suggests
+`r math_row$nfact_suggested` factors and the principal-components version
+`r math_row$ncomp_suggested`, against `r bfi_row$nfact_suggested` and
+`r bfi_row$ncomp_suggested` for the Big Five inventory. A test can have several
+detectable dimensions and still be dominated by one.
+
+Practically, the two diagnostics answer different questions. The eigenvalue ratio
+says how dominant the first factor is. Parallel analysis says whether anything
+beyond it can be told apart from chance, which is a question about the sample size
+as well as the instrument. We follow Garrido, Abad, and Ponsoda
+[-@garrido2013new], whose simulations led them to recommend polychoric
+correlations for parallel analysis of ordinal data. A table is worth a closer
+confirmatory look (with the [CFA vignette](cfa.qmd)) when *both* diagnostics point
+the same way — a low ratio and a count well above 1 — rather than off either one
+alone.
 
 ## Limitations
 
@@ -684,9 +749,11 @@ a bifactor/testlet structure (rather than several independent traits)
 better describes the data. The [CFA vignette](cfa.qmd) is the natural next
 step for any table flagged here.
 
-**Parallel analysis over-extracts on ordinal data**, as discussed above
-[@garrido2013new] — don't read the suggested factor count as a literal
-answer to "how many dimensions does this table have."
+**A parallel-analysis count is not a count of meaningful dimensions.** It
+includes small departures from one factor that a large sample can detect, and it
+changes a good deal between the factor and principal-components versions. The
+simulation behind our choice covers one factor and three correlated factors in
+clean, complete data, not everything found in the IRW.
 
 **Both diagnostics depend on length.** Longer tables have lower ratios and
 higher factor counts, so comparisons between groups of tables that differ in
@@ -726,8 +793,9 @@ diagnostic.
 
 {{< include ../components/_data-version.qmd >}}
 
-Results were computed on `r format(date_run, "%B %d, %Y")` from IRW version
-`r .cache$irw_version`. Every random step is seeded from the table's name, so the
+The analysis was run on `r format(date_run, "%B %d, %Y")` with
+`r .cache$session$R.version$version.string` and `psych`
+`r .cache$session$otherPkgs$psych$Version`. Every random step is seeded from the table's name, so the
 same version gives the same results in any order and with any number of workers. To regenerate:
 
 ```r
@@ -742,7 +810,10 @@ source("vignettes/dimensionality_compute.R")
 source("vignettes/dimensionality_merge_scout.R")
 source("vignettes/dimensionality_merge_compute.R")
 
-# 3. Re-render this page
+# 3. The simulation behind the choice of parallel analysis.
+source("vignettes/dimensionality_pa_check.R")
+
+# 4. Re-render this page
 quarto::quarto_render("vignettes/dimensionality.qmd")
 ```
 

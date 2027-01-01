@@ -215,6 +215,10 @@ OVERRIDES <- list(
   "dimensionality" = "2026-12-28"
 )
 
+# Vignettes whose data were read with irw_use_version(), so the version is known
+# rather than inferred from a date. The date above is only for display.
+PINNED <- c("dimensionality" = 918L)
+
 date_run_of <- function(rel_paths) {
   dates <- character(0)
   for (p in rel_paths) {
@@ -292,7 +296,12 @@ main <- function() {
       warning("No date_run found for ", v, "; skipping.", call. = FALSE)
       next
     }
+    if (v %in% names(PINNED)) basis <- "pinned"
     add(v, d, basis)
+    if (basis == "pinned") {
+      rows[[length(rows)]]$irw_version <- PINNED[[v]]
+      rows[[length(rows)]]$approximate <- FALSE
+    }
   }
 
   for (v in names(GIT_DATED)) {
