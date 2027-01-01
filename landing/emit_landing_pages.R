@@ -143,6 +143,36 @@ esc <- function(x) {
   x
 }
 
+# esc(), with each web address in the text made a link. Some sources allow
+# reuse on condition of a link (Pabulib and the City of Krakow, for one), and an
+# address printed as plain text is not one. Punctuation that ends a sentence
+# stays outside the link, as does a closing bracket the address never opened:
+# "(https://x.org/a)" drops it, a DOI such as 10.1016/0022-2496(77)90033-5 does not.
+esc_links <- function(x) {
+  x <- chr(x)
+  at <- gregexpr("https?://[^\\s<>\"{}\u201c\u201d]+", x, perl = TRUE)
+  urls <- regmatches(x, at)[[1]]
+  if (!length(urls)) return(esc(x))
+  between <- regmatches(x, at, invert = TRUE)[[1]]
+  count <- function(ch, s) nchar(s) - nchar(gsub(ch, "", s, fixed = TRUE))
+  linked <- vapply(urls, function(u) {
+    full <- u
+    repeat {
+      last <- substr(u, nchar(u), nchar(u))
+      if (grepl("[].,;:!?'*]", last) ||
+          (last == ")" && count(")", u) > count("(", u))) u <- substr(u, 1, nchar(u) - 1)
+      else break
+    }
+    if (!grepl("^https?://[^/]", u)) return(esc(full))
+    paste0("<a href=\"", esc(u), "\">", esc(u), "</a>",
+           esc(substr(full, nchar(u) + 1, nchar(full))))
+  }, character(1), USE.NAMES = FALSE)
+  # Not esc(): it trims, which would close up the spaces around each link.
+  plain <- gsub("\"", "&quot;", gsub(">", "&gt;", gsub("<", "&lt;",
+    gsub("&", "&amp;", between, fixed = TRUE), fixed = TRUE), fixed = TRUE), fixed = TRUE)
+  paste0(c(rbind(plain, c(linked, ""))), collapse = "")
+}
+
 num_fmt <- function(x) {
   if (blank(x)) return("")
   v <- suppressWarnings(as.numeric(x))
@@ -356,18 +386,20 @@ source_of <- function(dataset) {
 # Every table's page shows the same sections in the same order; sections with no
 # data are omitted rather than rendered empty, so an untagged table
 # produces a shorter page, not a page full of blanks.
-# A pair may carry a third element, TRUE, to bold its value.
+# A pair may carry a third element, TRUE, to bold its value, and a fourth, TRUE,
+# to make the web addresses in it links.
 kv_rows <- function(pairs) {
   keep <- vapply(pairs, function(p) !blank(p[[2]]), logical(1))
   pairs <- pairs[keep]
   if (!length(pairs)) return("")
   paste0(
     "<table class=\"kv\">\n",
-    paste0(vapply(pairs, function(p)
+    paste0(vapply(pairs, function(p) {
+      value <- if (isTRUE(p[4][[1]])) esc_links(p[[2]]) else esc(p[[2]])
       paste0("<tr><th>", esc(p[[1]]), "</th><td>",
-             if (isTRUE(p[3][[1]])) paste0("<strong>", esc(p[[2]]), "</strong>") else esc(p[[2]]),
-             "</td></tr>"),
-      character(1)), collapse = "\n"),
+             if (isTRUE(p[3][[1]])) paste0("<strong>", value, "</strong>") else value,
+             "</td></tr>")
+    }, character(1)), collapse = "\n"),
     "\n</table>\n")
 }
 
@@ -1403,7 +1435,7 @@ build_page <- function(x) {
 
   about <- kv_rows(list(
     list("Description", x$description),
-    list("Reference",   x$reference),
+    list("Reference",   x$reference, FALSE, TRUE),
     list("DOI",         x$doi),
     # Bold on every page, so terms like NC or ND are hard to miss (Ben, 2026-09-19).
     list("Licence",     x$license, TRUE),
@@ -1799,7 +1831,7 @@ build_recipe_page <- function(r) {
     "</p>\n<p>Not hosted because: ", esc(r$why_not_hosted), ".</p>\n</div>\n")
   about <- kv_rows(list(
     list("Description", r$description),
-    list("Reference",   r$citation),
+    list("Reference",   r$citation, FALSE, TRUE),
     list("Source data", r$source_url)))
   size <- kv_rows(list(
     list("Responses",   num_fmt(r$n_responses)),
