@@ -1,9 +1,7 @@
-"""Stage every table of the live rankings family into one persistent directory.
+"""Stage every table of the live rankings family into one directory.
 
-Most of the family is already built on this machine, but most of the CSVs live in
-other agent sessions' /tmp scratchpads and will vanish when those are cleaned.  So:
-salvage by table name, reconcile every row count against the live Redivis listing,
-and fetch from Redivis only what is missing or disagrees.
+Uses local copies where there are any (IRW_RANK_LOCAL, below), checks every row count
+against the live Redivis listing, and fetches only what is missing or disagrees.
 
 Usage: python3 -I stage_rank.py [--no-fetch]
 Writes ~/.cache/irw_rank_vignette/tables/<table>.csv and staging_report.csv here.
@@ -16,18 +14,8 @@ DATASET = " + ".join(SHARDS)
 VERSION = "v2_1"
 CACHE = pathlib.Path.home() / ".cache/irw_rank_vignette/tables"
 HERE = pathlib.Path(__file__).parent
-IRW = pathlib.Path("/home/ben/Dropbox/projects/irw")
-SCRATCH = "/tmp/claude-1000/-home-ben-Dropbox-projects-irw"
-
-# Dropbox copies first (persistent), then the scratchpads.
-SEARCH = [
-    str(IRW / "src/data/rankings/examples/*.csv"),
-    str(IRW / "oneoff/rankings-debian-tables-2026-10-15/*.csv"),
-    str(IRW / "oneoff/rankings-eurovision-tables-2026-10-15/*.csv"),
-    SCRATCH + "/*/scratchpad/*/*.csv",
-    SCRATCH + "/*/scratchpad/*/*/*.csv",
-    SCRATCH + "/*/scratchpad/*/*/*/*.csv",
-]
+# Optional: folders already holding some of the tables as <table>.csv, separated by ":".
+SEARCH = [os.path.join(d, "*.csv") for d in os.environ.get("IRW_RANK_LOCAL", "").split(":") if d]
 
 
 def live_tables():
