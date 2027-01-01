@@ -114,6 +114,23 @@ risks <- rbindlist(lapply(c(incidence = "friedman2019_risk_incidence", harm = "f
              deaths_2015 = unname(deaths[names(won)]))
 }))
 
+# ---- Lichess usernames become codes in both saved files -------------------------
+# The page numbers its players rather than naming them, so the results do too. Codes
+# follow the sorted names, so a rerun on the same tables gives the same codes.
+nm <- sort(unique(players$player), method = "radix")
+code <- setNames(sprintf("player_%04d", seq_along(nm)), nm)
+players[, player := unname(code[player])]
+res <- readRDS(file.path(out_dir, "results.rds"))
+li <- which(grepl("^lichess", res$examples$unit) & !grepl("^player_[0-9]{4}$", res$examples$A))
+if (length(li)) {
+  for (k in c("A", "B", "C")) {
+    v <- unname(code[res$examples[[k]][li]])
+    stopifnot(!anyNA(v))
+    res$examples[[k]][li] <- v
+  }
+  saveRDS(res, file.path(out_dir, "results.rds"))
+}
+
 saveRDS(list(players = players, bots = bots, risks = risks, B = B, date_run = Sys.Date()),
         file.path(out_dir, "extras.rds"))
 logf("saved", file.path(out_dir, "extras.rds"))

@@ -1,12 +1,26 @@
 ---
 title: "Are Competitions Transitive? Cycles and Luck in Pairwise Data"
 description: |
-  If A beats B and B beats C, does A beat C? Using every table in the IRW's
+  If A beats B and B beats C, does A beat C? Using nearly every table in the IRW's
   competition collection (team sports, chess, game-playing bots, human
   judgments and animal dominance), we test whether cycles are more common than a transitive
   Bradley-Terry model produces by chance, and show why the obvious ways of
   checking are misleading.
-date: today
+author:
+  - name:
+      literal: "Item Response Warehouse"
+# Publication date of the version below, not the render date. Change it together
+# with `citation` and the Version history section when results or conclusions change.
+date: 2026-10-07
+date-format: "MMMM D, YYYY"
+citation:
+  type: webpage
+  id: irw_intransitivity_v1    # without an id every vignette gets the same BibTeX key
+  # The text citation drops `version`, so the container title carries it as well.
+  container-title: "Item Response Warehouse vignettes, version 1"
+  version: "1"
+  doi: 10.5281/zenodo.25733972    # Zenodo's DOI for this version; each version gets its own
+  url: https://itemresponsewarehouse.org/vignettes/intransitivity.html
 bibliography: intransitivity_data/references.bib
 format:
   html:
@@ -74,7 +88,7 @@ f3 <- function(x) formatC(x, format = "f", digits = 3)
 pct <- function(x) paste0(formatC(100 * x, format = "f", digits = 1), "%")
 pct0 <- function(x) paste0(round(100 * x), "%")
 # power simulation: rejection rate at .05 for test column `col` and cyclic scale `cc`
-PW <- function(col, cc) if (is.null(cache$power)) NA else pct0(mean(cache$power[[col]][cache$power$c == cc] <= .05))
+PW <- function(col, cc) if (is.null(cache$power)) NA else pct(mean(cache$power[[col]][cache$power$c == cc] <= .05))
 num <- function(x) format(x, big.mark = ",")
 P <- function(u) { p <- U$lr_p[U$unit == u]; if (p <= 1 / 101 + 1e-9) "≤ .01" else sub("^0", "", f2(p)) }
 n_sig <- function(pattern) sum(U$sig[grepl(pattern, U$unit)])
@@ -88,8 +102,11 @@ n_of  <- function(pattern) sum(grepl(pattern, U$unit))
 if (preview) cat("::: {.callout-warning title=\"Preview\"}\nThese results were assembled from the analysis that preceded this page's compute script. The script's own run will replace them, and numbers may move slightly. The power simulation is from the script's own code.\n:::\n")
 ```
 
-::: {.callout-note appearance="simple"}
-This vignette — the choice of data, the compute scripts, the analysis design, and the writing below — was produced largely by Claude (Anthropic), working from a task specification and with human review. Check the compute script (`intransitivity_compute.R`) directly if you are relying on the numbers here.
+::: {.callout-note}
+## Version 1 · How this was made
+**Directed and reviewed by** Ben Domingue. **Drafted with** Claude (Anthropic), which produced most of the choice of data, compute scripts, analysis design and writing, working from a task specification. Michael Leon Chrzan gave feedback on a draft.
+
+This page has not been peer reviewed. If you rely on the numbers, check the compute script ([`intransitivity_compute.R`](https://github.com/datapages/irw/blob/main/vignettes/intransitivity_compute.R)). To report an error, [open an issue](https://github.com/datapages/irw/issues) or [contact us](../contact.qmd). [How to cite this page](#quarto-citation) · [Version history](#version-history)
 :::
 
 ## Motivation
@@ -121,7 +138,7 @@ U |>
   group_by(Family = family) |>
   summarise(Units = n(), Games = num(sum(games)), `Agents (median)` = median(agents),
             `Games per pair (median)` = f2(median(games_per_pair)), .groups = "drop") |>
-  knitr::kable()
+  knitr::kable(align = "lrrrr")
 ```
 
 We use `r length(cache$tables) - 3 - nrow(cache$nocore)` of the `r length(cache$tables)` tables of the IRW's competition collection, `r num(sum(U$games))` games in all, split into `r num(nrow(U))` *units*. Within a unit, each agent's strength in the Bradley-Terry model is held fixed; it can change from one unit to the next. Most units are one league-season. Divisions that never meet within a season (England's four divisions, the NBA and ABA before 1976) are split into separate units. The tables left out are `t20_hyper`, a subset of the cricsheet IPL data; `mlb_through2023`, whose seasons Retrosheet also covers, and which includes the postseason; Kaggle's Connect-4 and the pickleball matches, where too few pairs met more than once to form a dense core (see below); and the six Place Pulse 2 tables of street-view image comparisons, where each of about 110,000 images is compared only two to five times, so no dense core exists. Where two tables cover the same season (538's NFL games and nflverse's; 538's soccer leagues and the footbayes, eufootball and openfootball tables), each season is used once.
@@ -336,7 +353,7 @@ if (is.null(cache$power)) {
   group_by(c) |>
   summarise(`Likelihood ratio` = mean(lr_p <= .05), `HodgeRank cyclic share` = mean(curl_p <= .05),
             `Cyclic-triad count` = mean(wst_p <= .05), .groups = "drop") |>
-  mutate(across(-c, f2)) |>
+  mutate(across(-c, pct)) |>
   rename(`Cyclic scale` = c) |>
   knitr::kable(align = "lrrr")
 ```
@@ -410,6 +427,7 @@ team |>
             `Games per pair` = f2(median(games_per_pair)), .groups = "drop") |>
   bind_rows(tibble(Family = "All team sports", Units = nrow(team), `p ≤ .05` = sum(team$sig),
                    Share = pct(mean(team$sig)), `Games per pair` = f2(median(team$games_per_pair)))) |>
+  mutate(Units = num(Units)) |>
   knitr::kable(align = "lrrrr")
 ```
 
@@ -491,7 +509,7 @@ This agrees with work that counts rock-paper-scissors cycles among the strategie
 ```{r}
 #| label: fig-spinning
 #| fig-cap: "Share of each player's decided triads that are cyclic, by the player's pre-game rating, pooled over the 12 months of each time control. Players are grouped into fifths by rating. Grey: the same share under a transitive model simulated on the same schedule (200 draws). The gap between the lines, not the height of either, is the evidence of cycles."
-#| fig-height: 3.8
+#| fig-height: 6.8
 #| fig-width: 10
 
 if (!is.null(extras)) {
@@ -516,7 +534,7 @@ if (!is.null(extras)) {
   # plotly ignores ggplot's legend position and drew the legend over the facet titles;
   # put it below the x-axis title instead
   g <- show_plot(p)
-  if (inherits(g, "plotly")) g <- layout(g, legend = list(orientation = "h", x = 0.5, xanchor = "center", y = -0.3), margin = list(t = 60))
+  if (inherits(g, "plotly")) g <- layout(g, legend = list(orientation = "h", x = 0.5, xanchor = "center", y = -0.26, yanchor = "top"), margin = list(t = 60, b = 110))
   g
 }
 ```
@@ -708,6 +726,14 @@ left_out <- c("t20_hyper", "mlb_through2023", "metakaggle_connect_4_2023_2024", 
 irw_save_bibtex(setdiff(cache$tables, left_out), source = "comp", output_file = "intransitivity_data/references.bib")
 ```
 :::
+
+## Version history {#version-history}
+
+The version number changes when results are recomputed or conclusions change, not for typo or layout fixes.
+
+| Version | Date | What changed | DOI |
+|---|---|---|---|
+| **1** (this page) | October 7, 2026 | First published. [Source for this version](https://github.com/datapages/irw/blob/f2546c4/vignettes/intransitivity.qmd) | [10.5281/zenodo.25733972](https://doi.org/10.5281/zenodo.25733972) |
 
 ---
 
