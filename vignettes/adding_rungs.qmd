@@ -1,0 +1,500 @@
+---
+title: "Adding Rungs to the Ladder"
+subtitle: "What the GPCM misses in Likert data is mostly about people"
+description: |
+  The Polytomous Fit Omnibus focused on innovations on the item side: its models
+  differ in how they describe an item's slopes, thresholds and categories, and
+  all of them describe a person with a single trait. It found little to gain
+  from climbing past the GPCM. Here we turn to the person side. We add a
+  response style, a second dimension, and both, along with mixtures, IRTrees and
+  an unfolding model, all judged on held-out responses in 780 IRW tables.
+author:
+  - name:
+      literal: "Item Response Warehouse"
+date: 2026-12-31
+date-format: "MMMM D, YYYY"
+published-title: "Draft of"
+bibliography: adding_rungs_data/references.bib
+format:
+  html:
+    code-fold: true
+    fig-cap-location: top
+    tbl-cap-location: top
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    callout-icon: false
+    df-print: kable
+    include-in-header:
+      text: '<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.25.2/plotly.min.js"></script>
+        <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" rel="stylesheet">
+        <script>document.addEventListener("shown.bs.collapse",function(e){e.target.querySelectorAll(".js-plotly-plot").forEach(function(d){Plotly.Plots.resize(d);});});</script><style>#tbl-size tbody tr:nth-last-child(-n+3) td{color:#c62828 !important}mjx-container[display="true"]{overflow-x:auto;overflow-y:hidden;max-width:100%}main table td+td,main table th+th{padding-left:1.4em}.cartoon-side{float:right;width:44%;margin:0 0 1em 1.5em}.cartoon-side figcaption{font-size:.8em}.callout{display:flow-root}@media (max-width:900px){.cartoon-side{float:none;width:100%;margin:0}main table{display:block;overflow-x:auto}}</style>'
+execute:
+  echo: false
+  message: false
+  warning: false
+---
+
+```{r}
+#| label: setup
+library(dplyr); library(tidyr); library(ggplot2)
+theme_set(theme_minimal(base_size = 13) + theme(panel.grid.minor = element_blank(), legend.position = "top"))
+# one colour per idea, the same in every figure
+sty <- "#d95f02"; sec <- "#2166ac"; both <- "#222222"; alt <- "#1b7837"; grey <- "#8a8a8a"
+R <- readRDS("adding_rungs_data/adding_rungs_results.rds"); full <- R$full
+V <- c("omega_c", "omega_t"); tabs <- full %>% filter(part == "core1", model == "gpcm"); T <- tabs$table; n <- length(T)
+key <- paste(full$table, full$part, full$model)
+g <- function(m, v = "omega_c", p = "core1", t = T) full[[v]][match(paste(t, p, m), key)]
+f3 <- function(x) formatC(ifelse(abs(x) < 5e-4, 0, x), format = "f", digits = 3)
+pct <- function(x) paste0(round(100 * x), "%")
+md <- function(m, v = "omega_c", p = "core1") f3(median(g(m, v, p), na.rm = TRUE))
+win <- function(m1, m2, v = "omega_c", p1 = "core1", p2 = "core1") pct(mean(g(m1, v, p1) > g(m2, v, p2), na.rm = TRUE))
+hov_n <- 0
+hov <- function(p, height = 450, left = NULL) {
+  b <- plotly::plotly_build(plotly::ggplotly(p, tooltip = "text")); lay <- b$x$layout; lay$showlegend <- FALSE; lay$margin$b <- 62; if (!is.null(left)) lay$margin$l <- left
+  hov_n <<- hov_n + 1; id <- paste0("hov", hov_n); spec <- plotly:::to_JSON(list(data = b$x$data, layout = lay, config = list(displayModeBar = FALSE, responsive = TRUE)))
+  knitr::asis_output(paste0('\n```{=html}\n<div id="', id, '" style="width:100%;height:', height, 'px"></div>\n<script>(function(){var s=', spec, ';Plotly.newPlot("', id, '",s.data,s.layout,s.config);})();</script>\n```\n')) }
+IDX <- c(omega_c = "ω_c (category)", omega_t = "ω_t (threshold)")
+# one row per model: median (point) and middle half of tables (bar), both indices on one scale
+dots <- function(d, height, left = 230) {   # d: label, col, omega_c, omega_t (long over tables)
+  s <- d %>% pivot_longer(all_of(V), names_to = "v") %>% filter(is.finite(value)) %>% group_by(label, col, v) %>%
+    summarise(lo = quantile(value, .25), hi = quantile(value, .75), med = median(value), k = n(), .groups = "drop") %>%
+    mutate(v = factor(IDX[v], IDX), label = factor(label, rev(unique(d$label))), text = paste0(label, "<br>median ", f3(med), "<br>middle half ", f3(lo), " to ", f3(hi), "<br>", k, " tables"))
+  p <- ggplot(s, aes(med, as.numeric(label), colour = I(col), text = text)) + geom_vline(xintercept = 0, colour = "grey70") +
+    geom_segment(aes(x = lo, xend = hi, yend = as.numeric(label)), linewidth = 1.6, alpha = .4) + geom_point(size = 3) + geom_text(aes(x = med, y = as.numeric(label) + .32, label = f3(med)), size = 3.6) +
+    facet_wrap(~v) + scale_x_continuous(limits = c(-.009, NA), breaks = c(0, .03, .06)) + scale_y_continuous(breaks = seq_along(levels(s$label)), labels = levels(s$label), limits = c(.4, nlevels(s$label) + .6), expand = c(0, 0)) + labs(x = "Held-out gain over the GPCM", y = NULL) + theme(panel.grid.major.y = element_blank())
+  hov(p, height, left) }
+# source-level bootstrap: resample sources, keep all of a source's tables together
+set.seed(1); srcs <- split(seq_len(n), tabs$src); BT <- replicate(2000, unlist(srcs[sample(length(srcs), replace = TRUE)], use.names = FALSE), simplify = FALSE)
+ci <- function(x, stat = median, fmt = f3) paste0(fmt(quantile(vapply(BT, function(i) stat(x[i], na.rm = TRUE), 0), .025)), " to ", fmt(quantile(vapply(BT, function(i) stat(x[i], na.rm = TRUE), 0), .975)))
+# the same number on each of the three holdouts
+PT <- list(core = c("core1", "core2", "core3"), mix = c("mix", "mix_s2", "mix_s3"), tree = c("tree", "tree_s2", "tree_s3"), mid = c("s2", "mid_s2", "mid_s3"))
+H <- function(m, k = "core", v = "omega_c") { x <- sapply(PT[[k]], function(p) md(m, v, p)); paste0(x[1], ", ", x[2], " and ", x[3]) }
+W3 <- function(m1, m2, k1 = "core", k2 = "core", v = "omega_c", t = T) { x <- sapply(1:3, function(i) round(100 * mean(g(m1, v, PT[[k1]][i], t) > g(m2, v, PT[[k2]][i], t), na.rm = TRUE))); paste0(x[1], "%, ", x[2], "% and ", x[3], "%") }
+pick <- function(m, label, col, p = "core1") data.frame(label, col, omega_c = g(m, "omega_c", p), omega_t = g(m, "omega_t", p))
+```
+
+::: {.callout-note}
+## Preliminary version · How this was made
+**Directed and reviewed by** Ben Domingue. **Drafted with** Claude (Anthropic), which produced most of the compute scripts, analysis and writing. It has not been peer reviewed, and the numbers and conclusions may change. We would welcome comments: [itemresponsewarehouse@stanford.edu](mailto:itemresponsewarehouse@stanford.edu).
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: a short glossary"}
+
+- **GPCM**: the generalized partial credit model, which gives each item a slope and freely placed thresholds. It is the baseline throughout.
+- **Style**: a person's tendency to use the two end categories, whatever the item asks. We write it as η.
+- **Second factor**: a second trait, ζ, scored across the categories just as θ is. This is ordinary compensatory multidimensional IRT.
+- **ω_c and ω_t**: the polytomous InterModel Vigorish, a model's held-out gain over a baseline. ω_c scores the predicted category and ω_t the predicted thresholds; see [Scores](#scores).
+- **Zigzag**: a control. It is an extra trait with the same number of parameters as style, but scored in a pattern that no response style we know of would produce.
+
+:::
+
+## Motivation
+
+::: {.cartoon-side}
+::: {#fig-cartoon}
+```{r}
+knitr::asis_output(paste0("\n```{=html}\n", paste(readLines("adding_rungs_data/cartoon.svg", warn = FALSE), collapse = "\n"), "\n```\n"))
+```
+
+The top of the ladder. The omnibus climbed the rungs about categories (grey), and there are many more of them below the ones drawn here. We start at the GPCM and add rungs about people.
+:::
+:::
+
+The [Polytomous Fit Omnibus](poly_ladder.qmd) asked how far up the ladder of polytomous models it is worth climbing. Not very far: past the GPCM [@muraki1992], models that give the categories still more freedom predict held-out responses about as well. Does that mean the GPCM is good enough?
+
+Not necessarily. Every rung on that ladder describes a person with a single number, θ. Suppose that two people have the same θ but one of them answers "strongly agree" and "strongly disagree" at every opportunity while the other hugs the middle of the scale. No arrangement of an item's thresholds can distinguish them, given that the thresholds are the same for both. If this is where the GPCM falls short, the next rungs need to be about people.
+
+There are at least two such rungs. The first is **response style**. @schoenmakers2026extreme found extreme response style to be very common across PISA scales, but common need not mean consequential for prediction. The second is **a second dimension**, given that many scales measure more than one thing. We also consider a different way off the ladder, unfolding. @fu2026 showed that an unfolding model can closely reproduce data generated by the GPCM (provided that the items are located far from most people), so fitting well is not evidence of unfolding; an unfolding model needs to predict better.
+
+::: {.callout-important appearance="simple" icon="false"}
+
+Three questions organize this page:
+
+1. **How much do we gain from describing people better?** Is it more or less than what we gain from describing categories better?
+2. **Are style and a second dimension the same problem?** If one can stand in for the other, we need only one of them.
+3. **Do more elaborate models of style do better?** We consider mixtures, IRTrees and a separate midpoint style.
+
+:::
+
+The answers in brief. Gains are medians over tables of the held-out IMV against the GPCM.
+
+- **We gain a good deal.** Adding both style and a second factor improves on the GPCM by `r md("both")` on ω_c and `r md("both", "omega_t")` on ω_t. That is more than the omnibus's step from the binomial 2PL to the GPCM (@sec-gain).
+- **They are largely separate problems.** The gain from both is about `r pct(median(g("both") / (g("ers") + g("twofac"))))` of the sum of the two separate gains (@sec-add).
+- **They seem to have different sources.** In the smaller sets of tables where we can check, a person's style is fairly consistent from one scale to the next, whereas the second factor depends on which items are put together (@sec-what, @sec-travel).
+- **A single style factor is hard to beat, though not unbeatable.** Mixtures roughly match it. IRTrees pass it on long scales, and midpoint style adds a little (@sec-types, @sec-other).
+- **Unfolding adds very little** (@sec-unfold).
+
+## Tables
+
+We start from the omnibus's 973 tables and keep the `r n` with at least three response categories and at least five usable items (`r length(unique(tabs$src))` sources). We also leave out two tables that have since been withdrawn from IRW. Style needs a middle to depart from, and a second factor needs several items. Most of these are Likert scales, but a few are not (e.g., scored exams). Medians are nearly the same in the `r sum(tabs$likert)` tables that carry a Likert tag; most of the others just lack a tag.
+
+People, items and held-out responses are identical to the omnibus's: at most 60 items and 5,000 people per table, and only items that show every category in the training data. The findings describe this pool. Outside it are 177 omnibus tables with three or four usable items and 14 with only two categories.
+
+## The added rungs
+
+For item $j$ with categories $k = 0, \dots, m$, the GPCM is
+
+$$P(X_{ij}=k) \propto \exp\left(d_{jk} + a_j k\,\theta_i\right),$$
+
+with $d_{j0}=0$ and $\theta_i \sim N(0,1)$.
+
+The two new rungs each add a person trait to the exponent. They differ only in how that trait is scored across the categories:
+
+$$\begin{aligned}\text{Style:}\quad & d_{jk} + a_j k\,\theta_i + b_j\,e_k\,\eta_i\\ \text{Second factor:}\quad & d_{jk} + a_j k\,\theta_i + c_j\,k\,\zeta_i\end{aligned}$$
+
+Here $e_k$ is 1 for the two end categories and 0 otherwise, so a person with a high η uses both ends more [see @bolt2009; @falk2016]. @bolt2025 review models of this kind, and @falk2020 and @meiser2026 are tutorials. The second trait ζ is instead scored just like θ, so it moves a person up or down the whole scale. The top rung has both. @fig-models shows one five-category item under each of these, along with two models that are built differently:
+
+- An **IRTree** breaks a response into a sequence of decisions: whether to use the midpoint, which side to take, and how far out to go [see @bockenholt2012]. Style enters only at the last one, and midpoint use gets a trait of its own.
+- The **generalized graded unfolding model** (GGUM) of @roberts2000 has people endorse the items located near them.
+
+::: {#fig-models}
+```{r}
+knitr::asis_output(paste0("\n```{=html}\n", paste(readLines("adding_rungs_data/widget.html", warn = FALSE), collapse = "\n"), "\n```\n"))
+```
+
+One five-category item under four models; move the sliders. Vertical axis: the probability of each category, 0 (lowest) to 4 (highest). Dashed curves show the same item for a person at 0 on the added trait. The IRTree is our flexible version; its curve for category 2 is flat by design, given that using the midpoint does not depend on θ there. Item values are illustrative, not estimates.
+:::
+
+The style and IRTree panels look alike: both let some people use the ends more than others. The clearest difference is in the middle category. In the style model it is a hump that shrinks as style goes up. In the tree it is flat, and it moves only with the second slider. The similarity is worth keeping in mind when we compare how well the two predict (@sec-other). It does not make them interchangeable. @schoenmakers2024 compared models of these two kinds and found that, when groups differ in their average style, the two can lead to very different conclusions about how the groups differ on the trait.
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: why style and a second factor cannot stand in for each other"}
+
+It is easier to see on the log-odds of adjacent categories, which is where the GPCM is defined. With four or more categories and both factors in the model,
+
+$$\log\frac{P(X_{ij}=k)}{P(X_{ij}=k-1)} = (d_{jk}-d_{j,k-1}) + a_j\theta_i + c_j\zeta_i + \begin{cases}-\,b_j\eta_i & k=1\\ 0 & 1 < k < m\\ +\,b_j\eta_i & k=m.\end{cases}$$
+
+The second factor shifts every step in the same direction. Style shifts only the first and last steps, and in opposite directions. Neither term can reproduce the other.
+
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: the zigzag, or how to tell style from any other extra trait"}
+
+Any extra person trait might improve prediction a little, whatever it measures. We need a comparison that has style's flexibility but not its meaning. We thus refit the style model with $e_k$ replaced by scores that go up, down and up again: with five categories, (−1, 2, 0, −2, 1), rescaled to the same length as $e_k$. These scores are uncorrelated with both $k$ and $e_k$, so the zigzag can stand in for neither θ nor style. (This is the cubic contrast behind the omnibus's skew parameter λ, attached here to a person rather than an item.) It could still pick up real misfit, so it is a demanding comparison and not pure noise. It needs at least four categories.
+
+The plot below shows the item from the style panel of @fig-models with the zigzag in place of style (dashed: a person at 0). Moving the slider to the right makes categories 1 and 4 more likely (their scores are positive) and categories 0 and 3 less likely (theirs are negative). Moving it to the left does the reverse. The shifts are larger for 1 and 3, which have the larger scores. We know of no response style that works this way.
+
+```{r}
+knitr::asis_output(paste0("\n```{=html}\n", paste(readLines("adding_rungs_data/widget_zigzag.html", warn = FALSE), collapse = "\n"), "\n```\n"))
+```
+
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: other versions of style that we fit (a second IRTree, mixtures, midpoint style)"}
+
+@fig-models draws the style factor and one IRTree. We also fit three variations on them.
+
+- **A basic IRTree.** The tree in @fig-models is the flexible one, in which θ affects how far out people go, separately on each side. In the basic tree θ affects only which side they take, and each decision has its own trait [see @merhof2024 for a general framework].
+- **Mixtures.** These replace the style slider with groups. People belong to two or three latent classes, each with its own item thresholds (and, in one version, slopes), following @rost1990. The classes share a common trait distribution. Each mixture is started twice and we keep the fit with the higher likelihood. (@kim2021 combine a mixture with an IRTree, which we do not try.)
+- **Midpoint style.** This adds a second slider to the style panel: a third trait, scored on the middle of the scale. @schoenmakers2026midpoint study when it can be told apart from extreme style. It needs at least five categories. As a control, we also fit style plus the zigzag.
+
+:::
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: identification and number of parameters"}
+
+Traits are normal with variance one and uncorrelated (the basic IRTree's are correlated). The second factor is exploratory: every item loads on it except the first, which fixes the rotation. Keeping it uncorrelated with θ is part of this choice and not a further restriction: both traits are scored in the same way, so a correlation between them could be absorbed by rotating the loadings. A gain thus reflects a second dimension without telling us what that dimension is.
+
+Do these choices matter? We checked three of them in all `r n` tables, and a fourth in a random sample.
+
+- **The item left off the second factor.** `r { A <- sapply(c("first", "strong", "weak", "random"), function(m) g(m, "omega_c", "id_s1")); rg <- apply(A, 1, function(x) diff(range(x))); "" }`We refit the model leaving off the item with the largest slope, the item with the smallest, or one drawn at random. The median gain on ω_c is between `r f3(min(apply(A, 2, median)))` and `r f3(max(apply(A, 2, median)))` in every case. Within a table the choice typically moves the gain by less than 0.001, and by less than `r f3(quantile(rg, .9) + .0005)` in 90% of tables. It can matter in single tables (up to `r f3(max(rg))`): the choice changes whether the second factor gains at all in `r pct(mean(apply(A > 0, 1, function(x) length(unique(x)) > 1)))` of them.
+- **Style uncorrelated with θ.** Allowing a correlation changes the median gain by less than 0.001. The estimated correlations are mostly small (median size `r formatC(median(abs(R$ids$r)), format = "f", digits = 2)`).
+- **Style uncorrelated with both other traits, in the model with both.** `r { cb <- R$cor; c0 <- cb[cb$model == "both", ]; c1 <- cb[cb$model == "both_cor", ]; stopifnot(c0$table == c1$table); dc <- c1$omega_c - c0$omega_c; "" }`We freed the two correlations in `r nrow(c0)` tables drawn at random. The median gain is `r f3(median(c1$omega_c))` on ω_c and `r f3(median(c1$omega_t))` on ω_t, against `r f3(median(c0$omega_c))` and `r f3(median(c0$omega_t))` in the same tables without them. On held-out log score the freer model is ahead by more than two standard errors in `r sum(c1$gain.1 > 2 * c1$se.1)` tables and behind by as much in `r sum(c1$gain.1 < -2 * c1$se.1)`. Style is only weakly correlated with the second factor (median size `r formatC(median(abs(c1$r23)), format = "f", digits = 2)`). In `r sum(pmax(abs(c1$r13), abs(c1$r23)) > .95)` of these tables a correlation reaches 1, so the freer model cannot tell style from one of the other traits there.
+- **The signs of the style loadings.** `r { st <- R$ids[match(T, R$ids$table), ]; "" }`We did not constrain them, so in principle a high η could mean more use of the ends on one item and less on another. All of the loadings share a sign in `r pct(mean(st$same == 1))` of tables. In the others, the trait is not quite "favoring the ends", and it also gains little: a median of `r f3(median(g("ers")[st$same < 1]))` on ω_c, against `r f3(median(g("ers")[st$same == 1]))` where the signs agree.
+ 
+@tbl-npar gives the number of parameters in each model.
+
+| Model | Traits per person | Per item | Per table | 10 items, $K = 5$ |
+|:---|---:|:---|---:|---:|
+| Binomial 2PL | 1 | $2$ | | 20 |
+| GPCM, GRM | 1 | $K$ | | 50 |
+| Nominal | 1 | $2K - 2$ | | 80 |
+| Style; zigzag | 2 | $K + 1$ | | 60 |
+| Second factor | 2 | $K + 1$ | −1 | 59 |
+| Style + second factor | 3 | $K + 2$ | −1 | 69 |
+| Style + midpoint style; style + zigzag | 3 | $K + 2$ | | 70 |
+| IRTree, basic | 3 | $(K + 7)/2$ | 3 | 63 |
+| IRTree, flexible | 3 | $K + 5$ | | 100 |
+| Mixture, two classes | 1 + class | $2K - 1$ | 1 | 91 |
+| Mixture, two classes, own slopes | 1 + class | $2K$ | 1 | 101 |
+| Mixture, three classes | 1 + class | $3K - 2$ | 2 | 132 |
+| GGUM | 1 | $K + 1$ | | 60 |
+
+: Number of parameters with $K$ categories. "Per table" counts what does not depend on the number of items: the loading fixed at zero, correlations between traits, and class proportions. The IRTree rows are for odd $K$. With even $K$ there is no midpoint, and thus one fewer trait; the basic tree has $K/2 + 2$ per item and one correlation, and the flexible tree has $K + 4$ per item. {#tbl-npar}
+
+:::
+
+## Fitting and scoring
+
+### Training and held-out data {#sec-fit}
+
+As in the omnibus, 20% of the observed responses in each table are held out at random, every model is fit to the other 80%, and every model is scored on the same held-out responses. All models are fit with `mirt` [@chalmers2012], with weak priors on the slopes of the GPCM and its extensions. This is a specific task: filling in a missing answer for a person whose other answers we have seen. It does not test prediction for new people or new items.
+
+We depart from the omnibus in one way. It predicts from a point estimate of θ, whereas we average the predictions over each person's posterior given their training responses. The models here have up to three traits per person, and a point estimate would hide how uncertain some of them are. We rescored the binomial 2PL, the GRM [@samejima1969] and the nominal model [@bock1972] in this way too, so all comparisons on this page are like for like.
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: do the models find what they should in simulated data?"}
+
+We simulated five-category data under six truths, crossed with 6, 12 or 30 items and 400 or 1,500 people, with 25 datasets in each combination. Traits are normal (or two equal classes, in one case), and the style trait correlates 0.5 with θ where it correlates at all. Slopes are drawn between 0.5 and 1.3 and style loadings between 0.4 and 1.2; the second factor loads 0.7 on every other item. @tbl-sim averages over sizes and datasets.
+
+```{r}
+#| label: tbl-sim
+#| tbl-cap: "Mean held-out gain over the GPCM on ω_c in simulated data. Rows: what is true. Columns: the model we fit."
+Z <- R$sim %>% filter(model != "gpcm") %>% mutate(gen = sub("sim-([a-z]+)-.*", "\\1", table)); lab <- c(none = "Neither (GPCM)", style = "Style", stylecor = "Style, correlated with θ", classes = "Style, two classes", second = "Second factor", both = "Style and second factor")
+sm0 <- function(v) Z %>% group_by(gen, model) %>% summarise(y = mean(.data[[v]]), .groups = "drop") %>% pivot_wider(names_from = model, values_from = y)
+zc <- sm0("omega_c"); zt <- sm0("omega_t")
+zc[match(names(lab), zc$gen), ] %>% transmute(Truth = lab, Style = f3(ers), `Second factor` = f3(twofac), Both = f3(both), Zigzag = f3(zig), `Two classes` = f3(thr2)) %>% knitr::kable(align = "lrrrrr")
+```
+
+The models find what they should. With neither trait present nothing gains, and extra traits cost a little. A second factor gains almost nothing from style, and style almost nothing from a second factor: the largest average gain for the wrong trait, in any combination of items and people, is `r sz0 <- Z %>% mutate(size = sub("sim-[a-z]+-(.*)-.*", "\\1", table)) %>% filter((gen %in% c("style", "stylecor", "classes") & model == "twofac") | (gen == "second" & model == "ers")) %>% group_by(gen, size) %>% summarise(y = mean(omega_c), .groups = "drop"); f3(max(sz0$y))` (30 items and 1,500 people). When both are true, the gain from both is `r pct(zc$both[zc$gen == "both"] / (zc$ers[zc$gen == "both"] + zc$twofac[zc$gen == "both"]))` of the sum of the two on ω_c. The zigzag gains nothing anywhere. The two-class mixture is the exception: it does gain when the truth is a second factor.
+
+Single datasets vary. `r zb <- Z$omega_c[Z$gen == "both" & Z$model == "both"]; z0 <- Z$omega_c[Z$gen == "none" & Z$model == "both"]; ""`When both traits are present, the gain from both is positive in `r pct(mean(zb > 0))` of datasets and the middle 90% run from `r f3(quantile(zb, .05))` to `r f3(quantile(zb, .95))`, mostly because longer scales gain more. When neither is, it is positive in `r pct(mean(z0 > 0))`. These simulations cover the conditions above and not everything that people do with a response scale.
+
+We checked the IRTrees on single datasets only. On data simulated from a tree the trees gain about three times what the style factor does, and elsewhere they do worse than the GPCM.
+
+:::
+
+### Scores
+
+The InterModel Vigorish, or IMV [@domingue2024imv], turns a model's held-out likelihood into the weight of a coin that would predict as well, and reports the gain over a baseline as the relative increase in that weight. There are two versions for polytomous responses [@kanopka2026imvpoly]:
+
+- **ω_c** scores the prediction of *which category* was chosen, using pairs of categories.
+- **ω_t** scores the prediction at each *threshold*: whether a response is at or above category k.
+
+Both are computed per item and averaged. The baseline here is the GPCM. When we compare two models within a table we also use the difference in held-out log score, with standard errors clustered by person.
+
+## Results
+
+Unless stated otherwise, a number is a median over tables of a model's held-out IMV against the GPCM. Positive means that the model predicts better than the GPCM. Each table counts equally, whatever its size, so these numbers describe the tables in this pool.
+
+### How much do we gain? {#sec-gain}
+
+Quite a lot. Style and a second factor each gain more than the GRM or the nominal model do (@fig-main), and the model with both beats those two in `r pct(mean(g("both") > pmax(g("grm"), g("nominal"))))` of tables on ω_c and `r pct(mean(g("both", "omega_t") > pmax(g("grm", "omega_t"), g("nominal", "omega_t"))))` on ω_t. The model with both is ahead of the GPCM by more than two standard errors in `r { e <- full[match(paste(T, "core1", "both"), key), ]; pct(mean(e$gain > 2 * e$se)) }` of tables on held-out log score, and behind by as much in `r pct(mean(e$gain < -2 * e$se))`. Given the GPCM, what matters for this task is who is responding more than how the categories are arranged.
+
+The percentages of tables here and below describe this set of tables, each counted once. A few sources contribute several. If we resample sources rather than tables, the 95% interval for the median gain from both is `r ci(g("both"))` on ω_c and `r ci(g("both", "omega_t"))` on ω_t, and for the share of tables in which both beats the GRM and the nominal model on ω_c it is `r ci(g("both") > pmax(g("grm"), g("nominal")), mean, pct)`.
+
+```{r}
+#| label: fig-main
+#| fig-cap: "Held-out gain over the GPCM. Point and number: median over tables. Bar: the middle half of tables. The top three rows are the rungs about people; the grey rows are the control and the two models that give the categories more freedom. Hover for the number of tables."
+dots(bind_rows(pick("both", "Style + second factor", both), pick("ers", "Style", sty), pick("twofac", "Second factor", sec), pick("zig", "Zigzag (control)", grey), pick("grm", "GRM", grey), pick("nominal", "Nominal", grey)), 400, 175)
+```
+
+```{r}
+#| label: prep-size
+b2 <- function(v) median(g("gpcm", paste0("b2.", v))); sz <- function(v) c(.006, b2(v), sapply(c("grm", "twofac", "ers", "both"), function(m) median(g(m, v))))
+rat <- function(v) { x <- sz(v) / sz(v)[3]; ifelse(seq_along(x) < 4, "", ifelse(x >= 10, round(x), formatC(x, format = "f", digits = 1))) }
+```
+
+Is `r md("both")` large? @tbl-size sets it beside some familiar steps. Relative to the gain on ω_c from moving from the GPCM to the GRM, adding a second factor to the GPCM gains `r rat("omega_c")[4]` times as much, adding style gains `r rat("omega_c")[5]` times as much, and adding both gains `r rat("omega_c")[6]` times as much. In plainer terms, suppose that we guess the most likely category for each held-out response and count how often we are right in each table. When we add both, the share of correct guesses rises by a median of `r round(100 * median(g("both", "acc") - g("gpcm", "acc")), 1)` percentage points, and it rises in `r pct(mean(g("both", "acc") > g("gpcm", "acc")))` of tables (the middle half of tables gain `r { dd <- 100 * (g("both", "acc") - g("gpcm", "acc")); paste(round(quantile(dd, .25), 1), "to", round(quantile(dd, .75), 1)) }` points).
+
+```{r}
+#| label: tbl-size
+#| tbl-cap: "Reference sizes: median held-out gains at familiar steps, and at the rungs added here (red). Ratio: the gain divided by that of the GRM over the GPCM. The GRM gains almost nothing on ω_t, so the ratios for ω_t are large but imprecise. The binary figure is from @domingue2024imv and is a mean, not a median (for binary items the two indices are the same number); the others are from this page."
+fz <- function(v) c("about 0.006", f3(sz(v)[-1]))
+tibble(Step = c("Binary 1PL → 2PL", "Binomial 2PL → GPCM", "GPCM → GRM", "GPCM → second factor", "GPCM → style", "GPCM → both"),
+  `What it frees` = c("item slopes", "thresholds", "how categories are linked to θ", "a second trait", "use of the end categories", "both"),
+  `Median ω_c` = fz("omega_c"), `Ratio to GRM, ω_c` = rat("omega_c"), `Median ω_t` = fz("omega_t"), `Ratio to GRM, ω_t` = rat("omega_t")) %>% knitr::kable(align = "llrrrr")
+```
+
+We gain more on longer scales (@tbl-length). This is what we would expect, given that more items tell us more about each person's extra traits. A second factor is of almost no use on ω_c with seven or fewer items, whereas style helps even there.
+
+```{r}
+#| label: tbl-length
+#| tbl-cap: "Median gain on ω_c by the number of items in the table."
+tabs %>% transmute(Items = cut(J, c(0, 7, 15, 30, 60), c("5–7", "8–15", "16–30", "31–60")), s = g("ers"), z = g("twofac"), b = g("both")) %>% group_by(Items) %>%
+  summarise(Tables = n(), Style = f3(median(s)), `Second factor` = f3(median(z)), Both = f3(median(b))) %>% knitr::kable(align = "lrrrr")
+```
+
+### Are style and a second dimension the same problem? {#sec-add}
+
+Largely not. If they were, adding the second one would gain little once we had the first. Instead, the model with both beats style alone in `r win("both", "ers")` of tables on ω_c and the second factor alone in `r win("both", "twofac")` (`r win("both", "ers", "omega_t")` and `r win("both", "twofac", "omega_t")` on ω_t). The two gains nearly add: in the median table, the gain from both is `r pct(median(g("both") / (g("ers") + g("twofac"))))` of their sum on ω_c and `r pct(median(g("both", "omega_t") / (g("ers", "omega_t") + g("twofac", "omega_t"))))` on ω_t.
+
+Nor do the models mistake one for the other. In data simulated with only one of the two, the model for the other gains nothing (see the simulation box in @sec-fit).
+
+They also matter for different things. Style gains more than the second factor in `r win("ers", "twofac")` of tables on ω_c but in only `r win("ers", "twofac", "omega_t")` on ω_t (@fig-scatter). Knowing that someone favors the ends helps us predict the category, but it is less help in predicting which side of a threshold they fall on.
+
+```{r}
+#| label: fig-scatter
+#| fig-cap: "Gain from style against gain from a second factor, one point per table; on the dashed line they gain the same amount. Orange: style gains more. Blue: the second factor gains more. A few tables beyond the axes are drawn at the edge. Hover for the table."
+sq <- function(x) pmin(pmax(x, -.02), .13)
+d <- bind_rows(lapply(V, function(v) data.frame(table = T, v = IDX[[v]], x = g("twofac", v), y = g("ers", v)))) %>% mutate(v = factor(v, IDX), col = ifelse(y > x, sty, sec), text = paste0(table, "<br>style ", f3(y), "<br>second factor ", f3(x)))
+hov(ggplot(d, aes(sq(x), sq(y), colour = I(col), text = text)) + annotate("segment", x = -.02, y = -.02, xend = .13, yend = .13, linetype = 2, colour = "grey50") + geom_point(size = 1.3, alpha = .5) + facet_wrap(~v) + scale_x_continuous(limits = c(-.022, .132), breaks = c(0, .04, .08, .12)) + scale_y_continuous(limits = c(-.022, .132), breaks = c(0, .04, .08, .12)) + labs(x = "Gain from a second factor", y = "Gain from style"), 470)
+```
+
+Tables that gain more from one tend to gain more from the other (rank correlations of `r round(cor(g("ers"), g("twofac"), method = "spearman"), 2)` on ω_c and `r round(cor(g("ers", "omega_t"), g("twofac", "omega_t"), method = "spearman"), 2)` on ω_t). That is a statement about tables and not about overlap: some tables simply have more to gain.
+
+### Is it style, or would any extra trait do? {#sec-zig}
+
+The style model gives each person one more trait, and an extra trait might improve prediction no matter how it is scored. To find out, we compare style with the zigzag. The two models have the same number of parameters and differ only in the scores that they give to the categories.
+
+Style does better. It beats the zigzag in `r win("ers", "zig")` of tables on ω_c and `r win("ers", "zig", "omega_t")` on ω_t, and its median gain on ω_c is about twice as large (`r md("ers")` against `r md("zig")`). Thus, it matters that the extra trait is about the ends of the scale.
+
+That said, the zigzag's gain is not zero. This is not simply what any extra trait would give us: in our simulated data, the zigzag gains nothing. In the real data it must be picking up some other difference in how people use the categories. We do not know what that difference is.
+
+### What is the second factor? {#sec-what}
+
+```{r}
+#| label: prep-what
+S <- R$subs; M <- R$merge; sm <- function(m, s, v) f3(median(S[[v]][S$model == m & S$set == s])); mm <- function(m, s, v) f3(median(M[[v]][M$model == m & M$set == s], na.rm = TRUE))
+wd <- full %>% filter(part == "core1", model == "word"); tw <- match(paste(wd$table, "core1", "twofac"), key); ok <- full$gain[tw] > 2 * full$se[tw]; sh <- quantile(wd$gain[ok] / full$gain[tw][ok], c(.25, .5, .75))
+s1 <- S[S$set == "one" & S$model == "twofac", ]
+chg <- function(D, m, v = "omega_t") { o <- D[D$model == m & D$set == "one", ]; x <- D[D$model == m & D$set == "mix", ]; f3(median(x[[v]][match(o$table, x$table)] - o[[v]])) }
+up <- function(D, m, v = "omega_t") { o <- D[D$model == m & D$set == "one", ]; x <- D[D$model == m & D$set == "mix", ]; sum(x[[v]][match(o$table, x$table)] > o[[v]]) }
+```
+
+Often, it seems to be a sign that the table holds more than one scale. To see this, we need sets of items for which we know the answer: some from a single scale and some from two. We built such sets in two ways (@fig-design).
+
+::: {#fig-design}
+```{r}
+knitr::asis_output(paste0("\n```{=html}\n", paste(readLines("adding_rungs_data/cartoon_design.html", warn = FALSE), collapse = "\n"), "\n```\n"))
+```
+
+How we mix and match items. Rows are people and columns are items; color shows which scale an item belongs to. In each design we fit the same models to both sets at the bottom, which have the same people and the same number of items. They differ only in whether the items come from one scale or more than one.
+:::
+
+What should we expect? If the second factor picks up a second scale, it should gain little when all of the items come from one scale and more when they come from two. If style is a habit of the person, it should gain about the same in both.
+
+**Taking scales apart.** In 17 tables, the item names mark the authors' own subscales. We took 6 to 12 items from one subscale and compared them with the same number spread evenly across the table's subscales (@fig-apart). The second factor's gain on ω_t is `r sm("twofac", "one", "omega_t")` within a subscale and `r sm("twofac", "mix", "omega_t")` across them, and it is larger across them in `r up(S, "twofac")` of the 17 tables. It does not vanish within a subscale: it still beats the GPCM by more than two standard errors in `r sum(s1$gain > 2 * s1$se)` of 17. Style gains about as much either way on ω_t, and somewhat more within a subscale on ω_c.
+
+```{r}
+#| label: fig-apart
+#| fig-cap: "Taking scales apart: held-out gain over the GPCM in 17 tables, for items from one subscale and for the same number from across the subscales. Point and number: median. Bar: middle half."
+mk <- function(D, m, s, l, col) D %>% filter(model == m, set == s) %>% transmute(label = l, col = col, omega_c, omega_t)
+dots(bind_rows(mk(S, "twofac", "one", "Second factor, one subscale", sec), mk(S, "twofac", "mix", "Second factor, across", sec), mk(S, "ers", "one", "Style, one subscale", sty), mk(S, "ers", "mix", "Style, across", sty)), 330, 180)
+```
+
+**Putting scales together.** In 34 cases, the same people answered a second IRW table from the same source on the same response scale. We took 6 to 12 items from the first table and compared them with the same number drawn half from each (@fig-merge). The second factor's gain on ω_t is `r mm("twofac", "one", "omega_t")` with one scale and `r mm("twofac", "mix", "omega_t")` with two, and it is larger with two in `r up(M, "twofac")` of the 34 pairs. Style changes much less.
+
+```{r}
+#| label: fig-merge
+#| fig-cap: "Putting scales together: held-out gain over the GPCM in 34 pairs of tables, for items from one table and for the same number drawn half from each. Point and number: median. Bar: middle half."
+dots(bind_rows(mk(M, "twofac", "one", "Second factor, one scale", sec), mk(M, "twofac", "mix", "Second factor, two scales", sec), mk(M, "ers", "one", "Style, one scale", sty), mk(M, "ers", "mix", "Style, two scales", sty)), 330, 180)
+```
+
+Taken together, these results are quite sensible. When we force the dimensionality down, by keeping to one subscale, the second factor gains less. When we force it up, by mixing in a second scale, it gains a good deal more. This is just what we would want from a model that is meant to capture dimensionality. Style, in contrast, should not depend much on which scales the items come from, and it largely does not: if we take the change within each of the 34 pairs, going from one scale to two raises its gain on ω_t by a median of only `r chg(M, "ers")`, against `r chg(M, "twofac")` for the second factor. Each model responds to what it is supposed to respond to.
+
+The gains here should be compared with each other and not with those in @fig-main, which come from all `r n` tables with all of their items. There, the second factor gains `r md("twofac", "omega_t")` on ω_t. For the 34 first tables in @fig-merge it gains `r f3(median(g("twofac", "omega_t", t = unique(M$table))))` with all of their items, and `r mm("twofac", "one", "omega_t")` once we cut them to 12 items or fewer. We gain less on shorter sets (@tbl-length).
+
+### Could the second factor be item wording? {#sec-wording}
+
+In some tables, yes, at least in part. Many scales mix items worded in opposite directions ("I am calm", "I worry a lot"). Someone who tends to agree with anything will agree with both, and a single trait cannot account for that. A second factor can.
+
+To see how much of the second factor's gain this might explain, we replaced it with a narrower one: a factor that loads equally on every item as worded, and thus captures only a tendency to agree [akin to the random intercept of @maydeu2006]. We look at the `r sum(ok)` tables where items run in both directions and the second factor clearly helps. In the median table, the agreement factor recovers `r pct(sh[2])` of the second factor's gain in log score. This varies a great deal: the middle half of tables run from `r pct(sh[1])` to `r pct(sh[3])`.
+
+We cannot distinguish such a wording effect from two traits that happen to split along wording lines.
+
+### Does style travel with the person? {#sec-travel}
+
+```{r}
+#| label: prep-travel
+X <- R$cross; lowt <- abs(X$th) < .3; dis <- X$ers / sqrt(X$relA * X$relB)
+set.seed(1); XB <- replicate(4000, sample(nrow(X), replace = TRUE)); cx <- function(v) paste(formatC(quantile(apply(XB, 2, function(i) median(v[i])), c(.025, .975)), format = "f", digits = 2), collapse = " to ")
+```
+
+It seems to, at least in part. If style is a feature of people, then those who favor the ends on one scale should do so on another. @bolt2011 rely on this idea when they measure style from several scales at once. In the same 34 pairs, we fit the style model to each table separately and correlated people's style scores across the two. The correlation is positive in `r ifelse(all(X$ers > 0), "every pair", paste(sum(X$ers > 0), "of 34 pairs"))`, with a median of `r round(median(X$ers), 2)` (95% interval from resampling pairs: `r cx(X$ers)`). These scores are noisy, which pulls the correlation down. Dividing by the square root of the product of the two reliabilities raises the median to `r formatC(median(dis), format = "f", digits = 2)` (`r cx(dis)`). We put less weight on this second number, given that the reliability of the style scores (the variance of the estimated scores, when the trait has variance one) can be as low as `r formatC(min(X$relA, X$relB), format = "f", digits = 2)`. The uncorrected correlation is about the same (`r round(median(X$ers[lowt]), 2)`) in the `r sum(lowt)` pairs whose main traits are nearly unrelated, so we are not just rediscovering θ. The zigzag carries over less, with a median absolute correlation of `r round(median(abs(X$zig)), 2)`.
+
+We read this as evidence that style is partly something about the person. Earlier work points the same way. @wetzel2013 sorted people into extreme and non-extreme responders on each of several scales, in two instruments, and found that most people were consistent from scale to scale. Style also seems to last: it has a stable component when the same people answer different items a year apart [@weijters2010], and even over eight years [@wetzel2016]. On their own, our 34 pairs are not evidence of a general trait: the two tables in a pair come from the same source, and even a correlation of 0.5 leaves plenty of room for people to respond differently to different scales.
+
+### Is style a matter of degree, or are there types of people? {#sec-types}
+
+Degree is the better description, though not by much. The style factor puts people on a continuum; a mixture model sorts them into classes. In the median table, two classes with their own thresholds recover `r pct(median(g("thr2", p = "mix") / g("ers")))` of the gain from style on ω_c, and three classes match it (ahead in `r win("thr3", "ers", p1 = "mix")` of tables; `r win("thr3", "ers", "omega_t", p1 = "mix")` on ω_t). Does this depend on which responses we happened to hold out? It does not seem to. We repeated the comparison twice, each time holding out a different random 20% of responses, and three classes came out ahead of style on ω_c in `r W3("thr3", "ers", "mix", "mix")` of tables (the first number is the original split). The classes look like styles: with two classes, membership explains a median `r pct(median(g("thr2", "memext", "mix"), na.rm = TRUE))` of the variation in how often people use the end categories.
+
+```{r}
+#| label: prep-bic
+bic <- sapply(c("thr2", "all2", "thr3"), function(m) mean(g("ers", "BIC", "mix") < g(m, "BIC", "mix")))
+```
+
+This is not to say that there are two or three types of people. In data that we simulated with a continuum, two classes still recover much of the gain. The style factor also gets there with far fewer parameters, and BIC prefers it to each of the mixtures in `r pct(min(bic))` to `r pct(max(bic))` of tables. The converse caution matters too. In the merged pairs, swapping in items from a second scale raises the gain from two classes on ω_t by a median of `r f3(median((M %>% filter(model == "thr2") %>% select(table, set, omega_t) %>% pivot_wider(names_from = set, values_from = omega_t) %>% mutate(d = mix - one))$d))`, against `r f3(median((M %>% filter(model == "ers") %>% select(table, set, omega_t) %>% pivot_wider(names_from = set, values_from = omega_t) %>% mutate(d = mix - one))$d))` for style. The classes were picking up some of the second dimension, just as they do in our simulated data. A mixture that beats a one-factor model is thus not, by itself, evidence of response styles.
+
+### Do richer models of style do better? {#sec-other}
+
+```{r}
+#| label: prep-tree
+dt <- g("tree2", p = "tree") - g("ers"); J <- tabs$J; q <- !is.na(g("style2", p = "s2"))
+inc <- function(m, v) f3(median((g(m, v, "s2") - g("ers", v))[q]))
+```
+
+Sometimes. @fig-style compares them with the single style factor.
+
+```{r}
+#| label: fig-style
+#| fig-cap: "Models of response style: held-out gain over the GPCM. Point and number: median. Bar: middle half of tables. Orange: style factors. Green: other kinds of model. The IRTrees and the zigzag need four categories and midpoint style five, so the rows cover slightly different tables (hover for the number)."
+dots(bind_rows(pick("ers", "Style", sty), pick("thr2", "Mixture, two classes", alt, "mix"), pick("thr3", "Mixture, three classes", alt, "mix"), pick("tree1", "IRTree, basic", alt, "tree"), pick("tree2", "IRTree, flexible", alt, "tree"), pick("style2", "Style + midpoint style", sty, "s2"), pick("stylezig", "Style + zigzag (control)", grey, "s2")), 450, 190)
+```
+
+- **IRTrees do better on long scales.** Overall there is little between them: the flexible tree is ahead of style in `r win("tree2", "ers", p1 = "tree")` of tables on ω_c and `r win("tree2", "ers", "omega_t", p1 = "tree")` on ω_t. In the `r sum(J > 30 & !is.na(dt))` tables with more than 30 items it is ahead in `r pct(mean(dt[J > 30] > 0, na.rm = TRUE))` on ω_c, against `r pct(mean(dt[J <= 15] > 0, na.rm = TRUE))` of those with 15 or fewer. The result for long scales holds up when we hold out different responses (`r W3("tree2", "ers", "tree", "tree", t = T[J > 30])` across the three random splits). The basic tree is behind style more often than not. We tried only two trees; others may do better. @schoenmakers2026extreme report a general preference for IRTrees in PISA.
+- **Midpoint style adds a little, on ω_c only.** It adds a median `r inc("style2", "omega_c")` to style alone, against `r inc("stylezig", "omega_c")` for the zigzag. On ω_t it does no better than the zigzag, beating it in only `r win("style2", "stylezig", "omega_t", "s2", "s2")` of tables. This too holds across the three random splits (`r W3("style2", "stylezig", "mid", "mid", "omega_t")`).
+
+The zigzag also adds something on top of style, which is one more sign that there are differences between people that we have yet to describe.
+
+### Does unfolding help? {#sec-unfold}
+
+```{r}
+#| label: prep-ggum
+G <- full %>% filter(model == "ggum", part == "core1")
+```
+
+Not often. We fit the GGUM to `r nrow(G)` attitude scales, which is where one would expect unfolding. Its median gain is `r f3(median(G$omega_c))` on both indices. On held-out log score it is ahead of the second factor by more than two standard errors in `r sum(G$t.gain > 2 * G$t.se)` tables, and behind by as much in `r sum(G$t.gain < -2 * G$t.se)`. It does clearly beat the GPCM in `r sum(G$gain > 2 * G$se)`, and in `r { g3 <- full %>% filter(model == "ggum") %>% group_by(table) %>% summarise(k = sum(gain > 2 * se), m = n()); sum(g3$k == 3 & g3$m == 3) }` of them it does so on all three random splits, so there may be some scales for which it is worth a look.
+
+### Why is the gain from a second factor so large? {#sec-binary}
+
+```{r}
+#| label: prep-bin
+B <- R$bin[match(T, R$bin$table), ]
+```
+
+The size of the second factor's gain surprised us. In earlier work with binary items, adding a second factor to the 2PL gained very little: a mean of 0.003 over 60 datasets [@domingue2024imv]. Here, adding one to the GPCM gains a mean of `r f3(mean(g("twofac", "omega_t")))` on ω_t. Why is it so much larger?
+
+There are three candidates. Items with more categories may simply carry more information about a second trait. Our code may differ from what was used in the earlier work. Or the data themselves may differ. We ran two checks to tell these apart:
+
+- **Is it the categories?** We cut every item in our tables to two categories, as close to an even split as possible, and refit both models to the same people with the same responses held out. If the extra categories are responsible, the gain should largely disappear.
+- **Is it our code?** We ran our code on 54 of the 60 earlier datasets (we could not locate the other six). If our code is responsible, the gains there should be larger than those first reported.
+
+```{r}
+#| label: tbl-binary
+#| tbl-cap: "Gain from a second factor with binary and polytomous responses. The binary rows pool all held-out responses in a table; ω_t is averaged over items. The 2024 paper reports only the mean; we computed the median from its results."
+PM <- R$pmet
+tibble(` ` = c("Binary data, results of @domingue2024imv", "The same data, our code", "These tables, cut to binary", "These tables, all categories (ω_t)"), Tables = c(60, sum(!is.na(PM$new)), sum(!is.na(B$bin_pool)), n), Median = f3(c(.0012, median(PM$new, na.rm = TRUE), median(B$bin_pool), median(g("twofac", "omega_t")))), Mean = f3(c(.0031, mean(PM$new, na.rm = TRUE), mean(B$bin_pool), mean(g("twofac", "omega_t"))))) %>% knitr::kable(align = "lrrr")
+```
+
+It is not the categories (@tbl-binary). With only two of them, the second factor gains nearly as much as it does with all of them, and the tables that gain most in one form gain most in the other (rank correlation of `r formatC(cor(B$bin_item, g("twofac", "omega_t"), method = "spearman"), format = "f", digits = 2)`). Nor is it our code: on the earlier datasets, it gives gains about as small as those first reported.
+
+That leaves the data. Compare the second and third rows of @tbl-binary: the code is the same and every item has two categories, but the mean gain is `r f3(mean(PM$new, na.rm = TRUE))` in the earlier datasets and `r f3(mean(B$bin_pool))` in ours. What it is about the data we have not tested. Many of the earlier datasets were large-scale tests, whereas the tables here are mostly Likert scales. Our reading is that a second dimension is more common, or stronger, in the latter.
+
+We can ask this only of the second factor. Style has nothing to offer with two categories: everyone is at an end.
+
+## Limitations
+
+- **One prediction task.** We fill in missing answers, held out at random, for people already in the data. The rankings may differ for new people, for answers that are missing for a reason, or for very short scales. How much these traits matter for scores, or for the conclusions drawn from them, is a separate question.
+- **Small samples where it matters.** The evidence on what the two traits *are* comes from 17 tables with subscales and 34 pairs, not from the full set.
+- **Better prediction is not interpretation.** Style is a name we gave to a pattern of scores. The zigzag is a reminder that a trait can improve prediction without our knowing what it is.
+- **Single tables.** The medians barely move across three random holdouts (style on ω_c: `r H("ers")`; second factor: `r H("twofac")`; both: `r H("both")`; three classes: `r H("thr3", "mix")`; flexible tree: `r H("tree2", "tree")`; style plus midpoint: `r H("style2", "mid")`). Results for any one table are rougher.
+- **Convergence.** `r { cs <- full %>% filter(part %in% c("core1", "mix", "tree", "s2"), model %in% c("gpcm", "ers", "twofac", "both", "zig", "grm", "nominal", "thr2", "thr3", "tree1", "tree2", "style2", "stylezig")) %>% distinct(table, model, .keep_all = TRUE) %>% group_by(table) %>% summarise(ok = n() == 13 & all(conv)) %>% filter(ok); "" }`We kept every fit, converged or not, and scored them all in the same way. This matters mainly for the nominal model, which did not fully converge in `r sum(!full$conv[full$model == "nominal" & full$part == "core1"])` tables. In the `r nrow(cs)` tables where every model on this page could be fit and converged, the medians are similar (both: `r f3(median(g("both", t = cs$table)))`; style: `r f3(median(g("ers", t = cs$table)))`; second factor: `r f3(median(g("twofac", t = cs$table)))`), and so are the comparisons on ω_c: the model with both beats the GRM and the nominal model in `r pct(mean(g("both", t = cs$table) > pmax(g("grm", t = cs$table), g("nominal", t = cs$table))))` of them, and style beats the second factor in `r pct(mean(g("ers", t = cs$table) > g("twofac", t = cs$table)))`. The GGUM is less stable than the rest: refitting it with another version of `mirt` changed its score noticeably in a few tables.
+
+## Summary
+
+The omnibus left us at the GPCM with little reason to climb. There turn out to be more rungs, but they are about people. In these tables, adding a response style and a second dimension to the GPCM improves the prediction of held-out responses by more than the thresholds did in the first place, and the two are largely different problems. What the two traits are is less certain. The evidence we have suggests that the second dimension often reflects which items were put together, and that style partly follows the person from one scale to the next.
+
+What should an analyst do? With seven or fewer items, a second factor is seldom worth the trouble, though style can be. With a longer Likert scale, and if the aim is to describe the responses well, we would look at both before the choice between the GPCM and the GRM. This is a suggestion about where to look first and not a rule for choosing a model: we have not studied what either trait does to scores.
+
+## Code
+
+The scripts are in [`vignettes/adding_rungs_code/`](https://github.com/datapages/irw/tree/main/vignettes/adding_rungs_code) of datapages/irw, and the results this page reads are in `vignettes/adding_rungs_data/`. The IRW data themselves are fetched, not stored. Fits used R with `mirt` 1.49 (most) and 1.46.1.
+
+::: {.callout-note collapse="true" appearance="simple" title="Expand: every script"}
+
+| Script | What it does |
+|---|---|
+| [`models.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/models.R), [`word_lib.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/word_lib.R) | The GPCM and its extensions, the GGUM, and predictions averaged over the posterior. |
+| [`mix_lib.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/mix_lib.R), [`tree_lib.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/tree_lib.R) | The mixtures, IRTrees and midpoint style. |
+| [`offladder.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/offladder.R), [`offladder2.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/offladder2.R) | Fit and score every model on every table and holdout, with the identification checks and simulations, as Sherlock array jobs. |
+| [`subscale.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/subscale.R), [`merge.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/merge.R), [`merge2.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/merge2.R) | The subscale and merged-table analyses. |
+| [`simtree.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/simtree.R) | The IRTree simulation check. |
+| [`corboth.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/corboth.R) | The check that frees style's correlations in the model with both. |
+| [`pmet.R`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/pmet.R) | Our binary comparison on the datasets of the 2024 paper. |
+| [`poly_ladder_helpers.R`](https://github.com/datapages/irw/blob/main/vignettes/poly_ladder_helpers.R) | From the omnibus: preprocessing, the 80/20 split, and the binomial, GRM and nominal fitters. |
+| [`make_design_cartoon.py`](https://github.com/datapages/irw/blob/main/vignettes/adding_rungs_code/make_design_cartoon.py) | Draws @fig-design. |
+
+:::
+
+{{< include ../components/_data-version.qmd >}}
+
+## References
