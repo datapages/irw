@@ -160,6 +160,7 @@ CACHES <- list(
                                "lsirmdata/lsirm_interaction_maps_results_scout.rds"),
   "nominal_imv"            = "nominal_imv_data/nominal_imv_results.rds",
   "poly_ladder"            = "poly_ladder_data/poly_ladder_results.rds",
+  "adding_rungs"           = "adding_rungs_data/adding_rungs_results.rds",
   "rankings_shared"        = "rankings_shared_data/rankings_shared_results.rds",
   "network_psych"          = c("network_psych_data/network_psych_results.rds",
                                "network_psych_data/network_psych_prior_sensitivity_results.rds",
@@ -207,6 +208,8 @@ OVERRIDES <- list(
   # later pass (through 12-21, the cache's date_run) refit those saved copies,
   # so the first fetch day is the one that resolves its version.
   "poly_ladder" = "2026-12-17",
+  # adding_rungs refits the same saved copies as poly_ladder.
+  "adding_rungs" = "2026-12-17",
   # dimensionality read every table at v918, pinned with irw_use_version() on
   # 2026-12-28; the merged batteries were fitted from those copies a day later.
   "dimensionality" = "2026-12-28"
