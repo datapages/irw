@@ -22,6 +22,34 @@ changes <- tryCatch({
                   na.strings = character(0))
 }, error = function(e) NULL, warning = function(w) NULL)
 
+# A table withdrawn at its author's request is left out of the record, earlier
+# corrections included. The reason is in the data repo's withdrawal ledger, which
+# the landing pages also read; as there, an unreadable ledger stops a CI build
+# rather than publishing rows that should be hidden.
+LEDGER_URL <- paste0(
+  "https://raw.githubusercontent.com/ben-domingue/irw/main/",
+  "itemtext/withdrawals.csv"
+)
+
+ledger <- tryCatch({
+  con <- url(LEDGER_URL)
+  on.exit(try(close(con), silent = TRUE), add = TRUE)
+  utils::read.csv(con, stringsAsFactors = FALSE, colClasses = "character",
+                  na.strings = character(0))
+}, error = function(e) {
+  if (nzchar(Sys.getenv("CI"))) {
+    stop("corrections.qmd: withdrawals.csv unreadable (", conditionMessage(e), ")",
+         call. = FALSE)
+  }
+  NULL
+})
+
+if (!is.null(changes) && !is.null(ledger)) {
+  by_request <- ledger$table[ledger$reason == "author_request" &
+                               ledger$kind == "whole" & ledger$reinstated == ""]
+  changes <- changes[!(tolower(changes$table) %in% tolower(by_request)), ]
+}
+
 if (!is.null(changes)) {
   changes <- changes[order(changes$date, changes$table, decreasing = c(TRUE, FALSE),
                            method = "radix"), ]
@@ -53,7 +81,8 @@ handles that, and lists corrections to published response tables.
    not rank independent datasets of the same instrument or population.
 6. **Withdrawals remove material from the current release onward.** Material
    withdrawn for legal or rights reasons is removed from the current release
-   and recorded internally; it is not listed here.
+   and recorded internally; it is not listed here. Nor are tables withdrawn at
+   their author's request, including earlier corrections to them.
 7. **IRW corrects fidelity to the source, not the source.** A table is corrected
    when it does not match what its source released. Doubts about whether the
    source data are good are for the source's authors and IRW's
