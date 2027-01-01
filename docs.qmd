@@ -115,6 +115,19 @@ biblio <- bind_rows(
   biblio |> mutate(across(everything(), as.character), source = "core"),
   imap(family_biblio, \(src, tb) irw_meta$table(tb)$to_tibble() |>
          mutate(across(everything(), as.character), source = src)) |> list_rbind())
+
+# biblio keeps the citation of a table after it is withdrawn, so a withdrawn table
+# has to be taken out here. The list is the landing pages' own (page_rules.R). A
+# name on it that is still in its family's metadata is live under that name
+# (withdrawn from one dataset, kept in another) and stays.
+source(file.path("landing", "page_rules.R"))
+family_metadata <- c(core = "metadata", comp = "comps_metadata", nom = "nominal_metadata",
+                     conj = "conj_metadata", sim = "simsyn_metadata", rank = "rank_metadata")
+live <- imap(family_metadata[unique(biblio$source)], \(tb, src)
+  paste(src, tolower(irw_meta$table(tb)$to_tibble()$table))) |> list_c()
+biblio <- biblio |>
+  filter(!(tolower(`table`) %in% tolower(withdrawn_tbl()$table)) |
+           paste(source, tolower(`table`)) %in% live)
 family_label <- c(comp = "competitions", nom = "nominal", conj = "conjoint", rank = "rankings", sim = "simulated")
 
 # Load datasets
