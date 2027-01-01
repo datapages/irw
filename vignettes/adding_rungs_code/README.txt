@@ -15,6 +15,7 @@ offladder.R, offladder2.R
 subscale.R, merge.R, merge2.R
                       subscales taken apart, tables put together
 simtree.R             simulation check of the IRTrees
+corboth.R             style free to correlate with both other traits, 50 random tables
 pmet.R                binary comparison on the datasets of the 2024 paper
 bundle_vignette.R     gathers the results into adding_rungs_data/adding_rungs_results.rds
 make_design_cartoon.py
